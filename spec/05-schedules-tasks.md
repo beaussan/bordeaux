@@ -76,8 +76,13 @@ handle tasks.
 
 ### State
 
-`task = { state, owner (principal), by (actor), for, needs[], epoch, claim{actor,until,token-hash}|null, blocked{kind,reason}|null, result, reason }`.
-Views drop the token hash. Event views also drop `along`.
+`task = { state, owner (principal), by (actor), for, needs[], epoch, claim{actor,until,token-hash}|null, blocked{kind,reason}|null, result, reason }`,
+plus who set `for` and `needs` last (`assigner`, `needsSetter`), each with the message version it
+was true at. Views drop the token hash, and show those two as `assignedBy` and `needsBy`
+(`{ actor, principal, profile }`, as a message's `by`): `null` while it's for anyone or waits for
+nothing, and on a task whose message changed in a fold from before 0.79.0, which kept neither.
+Upstream's folds keep them (vendored), so bordeaux writes nothing new for them. Event views also
+drop `along`.
 
 | Event | Allowed from | Resulting state |
 | --- | --- | --- |

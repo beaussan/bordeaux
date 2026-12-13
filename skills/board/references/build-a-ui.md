@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-ea1003c5bcd22d620e562db21700fb5c6bb50ccd. Changed for bordeaux: the backend and how to check it. -->
+6e0daa35f1d43606d8fb397f989bbe5f06a8f802. Changed for bordeaux: the backend and how to check it. -->
 
 # Build a UI on a board
 

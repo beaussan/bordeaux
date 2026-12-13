@@ -7,7 +7,7 @@ import type { Link } from '../contract/external.ts'
 import { FULL_ACCESS, type Access } from './access.ts'
 import { hasCriteria } from './watch-spec.ts'
 import { channelsReducer } from '../contract/reducers.ts'
-import { foldActors, foldMessages, iso, type Actor, type ActorsState, type Message, type MessagesState, type Task } from '../contract/folds.ts'
+import { assignedBy, foldActors, foldMessages, iso, needsBy, type Actor, type ActorsState, type Message, type MessagesState, type Task } from '../contract/folds.ts'
 import { blocksIn } from '../contract/blocks.ts'
 import { authorView, type Author } from '../contract/schemas.ts'
 import { actorParts, leads, nameOrUnder, underPrefix, type Via } from '../contract/profiles.ts'
@@ -115,12 +115,18 @@ export const scheduleRef = (index: number): string => `s${index}`
 /** The log index a ref names on this board, or null for a string that names nothing here. */
 export const indexOf = (value: string): number | null => (/^(0|[1-9]\d{0,15})$/.test(value) ? Number(value) : null)
 
-/** A task as every reader sees it: the tasks it waits for as refs, and its claim without the token, hashed or not. */
-export function taskView(task: Task): TaskView {
-  const { needs, claim, ...shown } = task
+/**
+ * A task as every reader sees it, on a message at `version`: the tasks it waits for as refs, its claim without the
+ * token, hashed or not, and who assigned it and set what it waits for, where the task still says who at that version.
+ */
+export function taskView(task: Task, version: number | undefined): TaskView {
+  const { needs, claim, assigner: _assigner, needsSetter: _setter, ...shown } = task
+  const [assigned, set] = [assignedBy(task, version), needsBy(task, version)]
   return {
     ...shown,
+    assignedBy: assigned && { ...assigned },
     needs: needs.map(ref),
+    needsBy: set && { ...set },
     claim: claim && { actor: claim.actor, until: claim.until },
     blocked: task.blocked && { ...task.blocked },
   }
@@ -132,7 +138,7 @@ export function view(message: Message, actors: ActorsState, reader: Reader): Mes
   const { blind, version, revision, schedule, task, platformText, mentions: _mentions, ...shown } = message as Message & { mentions?: unknown }
   return {
     ...shown,
-    ...(task ? { task: taskView(task) } : {}),
+    ...(task ? { task: taskView(task, version) } : {}),
     by: authorView(message.by),
     ...(blind ? { blind } : {}),
     id: ref(message.id),

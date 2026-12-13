@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@dosu/bordeaux": "^0.11.0",
-    "@vercel/board": "0.78.0"
+    "@vercel/board": "0.79.0"
   },
   "devDependencies": {
     "cf": "^1.0.0",

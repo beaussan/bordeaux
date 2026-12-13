@@ -21,6 +21,7 @@ import {
   SentTaskHoldKind,
   SentTaskNote,
   TaskState,
+  type Author,
 } from '../contract/schemas.ts'
 import { ExternalAuthor, ExternalEvent, ExternalTarget, Link as LinkSchema, LinkFile, LinkSnapshot, LINKS_PER_MESSAGE_MAX, MENTIONED_PER_MESSAGE_MAX, Origin } from '../contract/external.ts'
 import type { BoardEvent } from '../contract/events.ts'
@@ -1076,9 +1077,19 @@ export type SchemaView = {
  * owner's actors made it one (`by`, who changes it as its owner), what it waits for, and who holds
  * it until when. A claim's token shows nowhere but in the answer that made it.
  */
-export type TaskView = Omit<Task, 'needs' | 'claim'> & {
+export type TaskView = Omit<Task, 'needs' | 'claim' | 'assigner' | 'needsSetter'> & {
+  /**
+   * Who assigned it to `for`: whoever made it for that actor, or assigned it to them since. Null when it's for anyone,
+   * and for a task assigned before boards kept who did.
+   */
+  assignedBy: Author | null
   /** The tasks it waits for, by their IDs. */
   needs: string[]
+  /**
+   * Who set `needs`: whoever made it with them, or replaced them since. Null when it waits for nothing, and for a
+   * task whose needs were set before boards kept who did.
+   */
+  needsBy: Author | null
   /** Who holds it. One whose `until` has passed is over: the task is claimable, and `ready` once the board says so. */
   claim: { actor: string; until: string } | null
 }

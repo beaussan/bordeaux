@@ -2,7 +2,7 @@
 // them to A2, and anything else (a store's tables, a handle) folds with them directly.
 import { canonicalEmoji } from './emoji.ts'
 import { own, setOwn } from './own.ts'
-import { actorKind, TASK_LABEL, type ActorKind, type Attachment, type Author, type Labels, type TaskState } from './schemas.ts'
+import { actorKind, authorView, TASK_LABEL, type ActorKind, type Attachment, type Author, type Labels, type TaskState } from './schemas.ts'
 import type { BoardEvent } from './events.ts'
 import { externalMessageKey, isThreadTarget, type Link, type Origin } from './external.ts'
 import { actorAbove, actorParts, type Via } from './profiles.ts'
@@ -24,8 +24,18 @@ export type Task = {
   by: string
   /** The one actor that claims it, or null when anyone who may does. */
   for: string | null
+  /**
+   * Who assigned it: whoever made it for an actor, or assigned it to one since. `at` is its message's
+   * version as of the last change folded with this kept, so it says who only while that is the
+   * message's version: a board from before tasks kept this changes the message and leaves this as it
+   * was, which then names no one, whoever the task is for by then. Views show the author alone, as
+   * `assignedBy`.
+   */
+  assigner?: SetBy
   /** The tasks it waits for, by their roots' IDs. */
   needs: number[]
+  /** Who set what it waits for: whoever made it with needs, or replaced them since. Kept as `assigner` is, and shown as `needsBy`. */
+  needsSetter?: SetBy
   /** How many times it's been claimed: a claim's writes carry the epoch it was made at. */
   epoch: number
   /** Who holds it, until when. `token` is the SHA-256 of the claim's secret, hex. */
@@ -96,7 +106,11 @@ export function foldMessages(
 ): MessagesState {
   // Each change to a message is its newest version, so of two views of it, the later is newer.
   const changed = foldMessage(state, event)
-  if (changed) changed.version = event.index
+  if (changed) {
+    // Who set what its task has stays true across a change folded here, and not across one that wasn't.
+    if (changed.task) keepWho(changed.task, changed.version, event.index)
+    changed.version = event.index
+  }
   // Only what an edit's `revision` checks: its text, and whether it's there.
   if (changed && (event.type === 'message.posted' || event.type === 'message.edited' || event.type === 'message.deleted')) changed.revision = event.index
   return state
@@ -209,6 +223,8 @@ function foldMessage(state: MessagesState, event: BoardEvent): Message | undefin
       if (!message || message.deleted || message.re !== null || message.task) return undefined
       const { needs, by } = event.payload
       message.task = { state: needs.length > 0 ? 'waiting' : 'ready', owner: by.principal, by: by.actor, for: event.payload.for, needs: [...needs], epoch: 0, claim: null, blocked: null, result: null, reason: null }
+      assignedNow(message.task, by, event.index)
+      needsSetNow(message.task, by, event.index)
       return labeled(message)
     }
     case 'task.assigned':
@@ -239,7 +255,43 @@ function labeled(message: Message): Message {
   return message
 }
 
+/** Who set something a task has, and the version of its message that was true at. */
+type SetBy = { author: Author; at: number }
+
 type TaskEvent = Extract<BoardEvent, { type: `task.${string}` }>
+
+/** Keeps who just set `task.for`, in the event at `index`: no one, for a task that's now for anyone. */
+function assignedNow(task: Task, by: Author, index: number): void {
+  if (task.for === null) delete task.assigner
+  else task.assigner = { author: authorView(by), at: index }
+}
+
+/** Keeps who just set `task.needs`, in the event at `index`: no one, for a task that now waits for nothing. */
+function needsSetNow(task: Task, by: Author, index: number): void {
+  if (task.needs.length === 0) delete task.needsSetter
+  else task.needsSetter = { author: authorView(by), at: index }
+}
+
+/**
+ * Carries who assigned a task and who had it wait over the change at `index`, to a message that was at
+ * version `before`. One that wasn't true at `before` stays behind, true at no version to come: a fold
+ * from before tasks kept them changed the message since, and maybe what they set.
+ */
+function keepWho(task: Task, before: number | undefined, index: number): void {
+  for (const set of [task.assigner, task.needsSetter]) if (set !== undefined && set.at === before) set.at = index
+}
+
+/** Who assigned `task` to the actor it's for, on a message at `version`, or null: it's for anyone, or nothing says who did. */
+export function assignedBy(task: Task, version: number | undefined): Author | null {
+  const set = task.assigner
+  return task.for !== null && set !== undefined && set.at === version ? set.author : null
+}
+
+/** Who set what `task` waits for, on a message at `version`, or null: it waits for nothing, or nothing says who did. */
+export function needsBy(task: Task, version: number | undefined): Author | null {
+  const set = task.needsSetter
+  return task.needs.length > 0 && set !== undefined && set.at === version ? set.author : null
+}
 
 /** Whether a claim's write is by the claim that holds the task: the same epoch, while it's claimed. */
 const holds = (task: Task, epoch: number) => task.state === 'claimed' && task.epoch === epoch
@@ -254,12 +306,14 @@ function foldTask(task: Task, event: Exclude<TaskEvent, { type: 'task.created' }
     case 'task.assigned':
       if (task.for === event.payload.for) return false
       task.for = event.payload.for
+      assignedNow(task, event.payload.by, event.index)
       return true
     case 'task.needs_changed':
       // What it waits for changes while no one holds it and it isn't finished. It waits again when it waits for
       // any task: `task.ready` follows at once when they've all completed. One held for a person stays held.
       if (task.state !== 'waiting' && task.state !== 'ready' && task.state !== 'blocked') return false
       task.needs = [...event.payload.needs]
+      needsSetNow(task, event.payload.by, event.index)
       if (task.state !== 'blocked') task.state = task.needs.length > 0 ? 'waiting' : 'ready'
       return true
     case 'task.ready':
