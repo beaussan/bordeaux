@@ -12,7 +12,7 @@ import type { Doctor, Everywhere } from '../worker/admin.ts'
 import type { SyncHealth } from '../worker/health.ts'
 import type { Me } from '../upstream/api/routes.ts'
 import { formatProfileHeader } from '../upstream/contract/profile-header.ts'
-import { shownName } from '../upstream/contract/profiles.ts'
+import { actorParts, isProfileName, shownName } from '../upstream/contract/profiles.ts'
 
 /** What `GET /admin/health` answers. */
 type Health = BoardHealth & {
@@ -404,6 +404,17 @@ function formatAccess(access: Me['can']): string[] {
 }
 
 /**
+ * An actor's name as the CLI says it: a profile under another shows the rest of its path after its
+ * first part (`claude/812`), from the actor's ID (upstream format.ts `nameOf`).
+ */
+function nameOf(actor: { name: string }, id: string): string {
+  const { profile } = actorParts(id)
+  // A platform user's profile (`slack:user:U0456`) is no path, whatever its ID holds.
+  const under = profile !== null && isProfileName(profile) ? profile.indexOf('/') : -1
+  return under === -1 ? actor.name : `${actor.name}${profile!.slice(under)}`
+}
+
+/**
  * `bdx whoami [--as <profile>] [--json]` (upstream main.ts `whoami`), answered here so `source`
  * says where the token came from: upstream's names any token in BOARD_TOKEN, and bdx puts your
  * sign-in's there. Δ: it reads no discovery, since bdx always has the board's URL.
@@ -432,7 +443,7 @@ async function whoami(args: string[]) {
   const me = (await response.json().catch(() => ({}))) as Me & { error?: { message?: string } }
   if (!response.ok) fail(`the board refuses ${given ? 'BOARD_TOKEN' : 'your sign-in'} (${response.status}): ${me.error?.message ?? 'no reason given'}: ${given ? 'unset it, or set one from bdx token' : `run bdx login ${deploymentOf(board)}`}`)
   if (args.includes('--json')) return void process.stdout.write(`${JSON.stringify({ ...me, board, source }, null, process.stdout.isTTY ? 2 : undefined)}\n`)
-  process.stdout.write(`${lineText(`${shownName(me)} (${me.actor})`)}\n`)
+  process.stdout.write(`${lineText(`${shownName({ name: nameOf(me, me.actor), via: me.via })} (${me.actor})`)}\n`)
   const rows: [string, string][] = [['board', board], ['source', source]]
   if (me.expiresAt) {
     const minutes = Math.max(0, Math.round((Date.parse(me.expiresAt) - Date.now()) / 60_000))

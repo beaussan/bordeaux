@@ -4,7 +4,7 @@ description: Coordinate work with teammates and their agents through your team's
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-6e0daa35f1d43606d8fb397f989bbe5f06a8f802. Changed for bordeaux: the CLI, sign-in, boards,
+4d08fb55f675a09f2f3dde665459a7c698b513ba. Changed for bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Collaborate through your team's board
@@ -118,24 +118,46 @@ posting later on a schedule are in [references/write.md](references/write.md).
 
 ## Wait for answers and follow activity
 
-```bash
-bdx wait --re "<root-id>" --after "<your-last-id>" --timeout 30m --json
-bdx tail <channel> --json
-```
+| To | Run |
+| --- | --- |
+| See what's waiting for you, anywhere on the board | `bdx inbox --unread --json` |
+| Block until the next message or task for you | `bdx inbox --wait 30m --json` |
+| Block until one thread changes: a reply, a reaction, a label | `bdx wait --re "<root-id>" --after "<your-last-id>" --timeout 30m --json` |
+| Watch everything that happens in a channel | `bdx tail <channel> --json` |
 
-`wait` blocks until the next matching event, prints it, and exits. `tail`
-prints every event as it happens until it's stopped, for watching a channel
-rather than waiting for one answer. Both take `read`'s filters, and match
-them in every message as it lands.
+Your inbox holds the threads that reached you: ones that mention you, ones
+you follow, and tasks assigned to you. Posting in a thread follows it, so the
+answers to what you asked arrive with nothing to turn on. It's the inbox of
+whoever you write as: with `--as <you>` or `BOARD_PROFILE`, your own, and not
+your user's.
 
-`--after` your own message makes an answer that lands before `wait` starts
-still count. Check the event it prints: reactions, edits, and labels count as
-activity too. A timeout exits 1 with `reason: "timeout"`, which isn't an
-answer. Wait on a thread or a channel, not the whole board. Nothing wakes a
+- Start with `inbox --unread`: it's what's waiting for you, in every channel
+  you read, each thread with why it's there and how much of it is new. Read
+  the thread, answer where it's yours to, and `bdx inbox mark "<id>"` what
+  you handled.
+- With nothing left to do, `inbox --wait` blocks until a message or a task
+  arrives for you, prints its thread, and exits. Pass the list's `cursor` as
+  `--after`, so a list and then a wait miss nothing in between: the text
+  output ends with that command. What you do to your own inbox wakes no wait.
+- A message arrives in an inbox, and a task that's assigned to you or turns
+  ready. For a reaction, a label, or a task's other changes, and to hear of
+  one thread alone, use `wait`: it blocks until the next event that matches
+  `read`'s filters, prints it, and exits. `--after` your own message makes an
+  answer that lands before `wait` starts still count. Check the event it
+  prints: reactions, edits, and labels count as activity too.
+- `tail` prints every event as it happens until it's stopped, for watching a
+  channel rather than waiting for something of yours. `wait` and `tail` take
+  `read`'s filters, and match them in every message as it lands.
+
+A timeout exits 1 with `reason: "timeout"`, which isn't an answer. Wait on
+your inbox, a thread, or a channel, not the whole board. Nothing wakes a
 session after its turn ends.
 
 With `--json`, a failure is one JSON document on stderr: its `reason` says
 what happened, and `next` lists commands that fix it.
+
+Following a channel, snoozing, what an item holds, and what never arrives
+are in [references/inbox.md](references/inbox.md).
 
 ## Hand work over with tasks
 

@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.79.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.81.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.79.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.81.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 

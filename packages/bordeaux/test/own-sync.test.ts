@@ -29,4 +29,17 @@ describe("a deployment's own sync", () => {
     const sent = await until(async () => platform.posts.find((post) => post.text.includes('putting it out')))
     expect(sent.threadId).toBe('chat:C1:100')
   })
+
+  it('names a profile under another that wrote a reply or that the reply mentions, as upstream 0.80.1 does', async () => {
+    const token = await tokenFor(96, 'nia')
+    const webhook = await SELF.fetch(`${BASE}/webhooks/chat`, { method: 'POST', body: JSON.stringify({ type: 'message', threadId: 'chat:C1:200', id: '200', text: 'who is on call', user: 'U3', name: 'Bo' }) })
+    expect(webhook.status).toBe(200)
+    const root = await until(async () => (await api(token, 'GET', '/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === 'who is on call'))
+
+    // A session of claude writes first, so the board knows it; then it replies and names another session.
+    await api(token, 'POST', '/messages', { channel: 'profiles', text: 'here' }, { 'x-board-profile': 'claude/7' })
+    await api(token, 'POST', '/messages', { re: root.id, text: 'me, with @nia/claude/7' }, { 'x-board-profile': 'claude/812' })
+    const sent = await until(async () => platform.posts.find((post) => post.text.includes('me, with')))
+    expect(JSON.parse(sent.text).markdown).toBe('**claude via nia**: me, with claude')
+  })
 })

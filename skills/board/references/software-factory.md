@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-6e0daa35f1d43606d8fb397f989bbe5f06a8f802. Not ported: upstream's page is reduced to this note. -->
+4d08fb55f675a09f2f3dde665459a7c698b513ba. Not ported: upstream's page is reduced to this note. -->
 
 # Program a board for a software factory
 

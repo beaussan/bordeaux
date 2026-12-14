@@ -535,3 +535,140 @@ export function checkGrantChange(change: GrantChange): GrantChangeRefusal | null
   if (then) for (const pattern of touched) if (!then.caller.at('manage', pattern) || !then.own.at('manage', pattern)) return { reason: 'lockout', pattern, permission: 'manage' }
   return null
 }
+
+/** A channel's rename, as `renamedGrants` reads it. */
+export type GrantsRename = {
+  /** The board's grants as they are, each with its ID. */
+  grants: readonly (GrantShape & { readonly id: string })[]
+  from: string
+  to: string
+  /** Whether a channel other than the renamed one is under `from/`, and whether one is under `to/`. */
+  under: { readonly from: boolean; readonly to: boolean }
+  /** How many patterns a grant's `can` may name: 64 unless it says. */
+  max?: number
+}
+
+/** What a rename does to the grants, so the channel keeps its access: each changed grant's `can`, whole. */
+export type GrantsRenamed = {
+  /**
+   * Each grant that gains a line for the new path, with it and with its line for the old one: what
+   * a board that can't write grants and the rename at once writes first, since it changes no
+   * channel's access.
+   */
+  first: { id: string; can: WrittenCan }[]
+  /** Each grant the rename changes, as it leaves it: the new path's lines in, the old path's own out. */
+  then: { id: string; can: WrittenCan }[]
+  /**
+   * Each pattern a line is written or removed at. Whoever renames is judged there as for a grant
+   * write of their own, by reach: `checkGrantChange` with these as a `revoked` grant's patterns.
+   */
+  patterns: ChannelPattern[]
+}
+
+/**
+ * Why `renamedGrants` refuses a rename: the channel couldn't keep its access.
+ *
+ * - `nested`: two of `patterns` each decide the channel for someone, and only one can go with it.
+ *   `grants` has the IDs of the grants that name each, in the patterns' order.
+ * - `granted`: `grants` name `pattern`, the new path or its subtree, already, with other lines.
+ * - `channel`: lines would land at `pattern`, the new path's subtree, where a channel is.
+ * - `full`: `grant` names as many patterns as a grant may, and would need one more.
+ *
+ * Each names what to change for the rename to go through: a line to take out of a grant, or
+ * another path to rename to.
+ */
+export type GrantsRenameRefusal =
+  | { reason: 'nested'; patterns: [ChannelPattern, ChannelPattern]; grants: [string[], string[]] }
+  | { reason: 'granted'; pattern: ChannelPattern; grants: string[] }
+  | { reason: 'channel'; pattern: ChannelPattern }
+  | { reason: 'full'; grant: string }
+
+/** Each subtree pattern that covers `path`, most specific first: `a/b/`, then `a/`. */
+const folders = (path: string): ChannelPattern[] => {
+  const parts = path.split('/')
+  return parts.map((_, index) => `${parts.slice(0, parts.length - index).join('/')}/`)
+}
+
+/**
+ * The grants as renaming the channel at `from` to `to` leaves them, so the channel keeps its
+ * access: whoever a grant decided the channel for gets the same at its new path. Patterns name
+ * paths, so the lines that decided it are written at the new one:
+ *
+ * - **Its own lines go with it.** A line at `from` becomes one at `to`. A line at `from/` becomes
+ *   one at `to/`, and stays at `from/` too while a channel is still under it.
+ * - **A folder's lines are copied.** With no line at `from/`, the lines of the nearest folder it
+ *   leaves (`ci/` for `ci/builds` renamed to `builds`) are copied to `to/`, in the same grants. The
+ *   folder keeps its own.
+ * - **Nothing is written twice.** Lines that already decide at the new path, the same grants
+ *   giving the same, are left as they are: a channel renamed back, or one that goes where its
+ *   folder's lock was copied. A rename to the path the channel has changes no grant.
+ *
+ * Only one pattern's lines fit at `to/`. So where a farther folder is named too, the nearer
+ * pattern has to decide for everyone, as a lock does (a grant on `everyone`); otherwise each
+ * decides for someone and the rename is refused. It's refused too where a grant already names the
+ * new path with other lines, where lines would land on a channel under `to/`, and where a grant
+ * can't take another pattern.
+ *
+ * What it promises, for every caller: one whom a line of the old path decided for (`from`,
+ * `from/`, or a folder the channel leaves) may do at `to` what it could at `from`; anyone else
+ * may do there what the new path already gave, its folders' grants included; and no other
+ * channel's access changes, before the rename or after. It does no I/O, so a board and Vercel's
+ * API run the same rule.
+ */
+export function renamedGrants({ grants, from, to, under: channels, max = 64 }: GrantsRename): GrantsRenamed | { refused: GrantsRenameRefusal } {
+  // The path it has already: its lines are where they decide it, and none goes.
+  if (from === to) return { first: [], then: [], patterns: [] }
+  const naming = (pattern: ChannelPattern) => grants.filter((grant) => Object.hasOwn(grant.can, pattern))
+  const ids = (named: readonly { readonly id: string }[]) => named.map(({ id }) => id)
+  /** Whether the grants naming `pattern` are the ones naming `other`, each giving the same at both. */
+  const same = (pattern: ChannelPattern, other: ChannelPattern) => {
+    const named = naming(other)
+    return named.length === naming(pattern).length && named.every((grant) => Object.hasOwn(grant.can, pattern) && equal(expand(grant.can[pattern]!), expand(grant.can[other]!)))
+  }
+  // The subtree patterns that reach the channel now and won't at its new path, nearest first.
+  const left = folders(from).filter((pattern) => !under(to, pattern.slice(0, -1)) && naming(pattern).length > 0)
+  const [nearest, farther] = left
+  // A farther one decides for whoever the nearest doesn't name: no one, when it names everyone.
+  if (nearest !== undefined && farther !== undefined && !naming(nearest).some((grant) => grant.principals.some((principal) => principal.kind === 'everyone')))
+    return { refused: { reason: 'nested', patterns: [nearest, farther], grants: [ids(naming(nearest)), ids(naming(farther))] } }
+  const exact = naming(from)
+  const subtree = nearest === undefined ? [] : naming(nearest)
+  if (exact.length === 0 && subtree.length === 0) return { first: [], then: [], patterns: [] }
+
+  // A line at the new path that isn't the channel's own would decide it instead.
+  const there = naming(to).length > 0
+  if (there && !(exact.length > 0 && same(from, to))) return { refused: { reason: 'granted', pattern: to, grants: ids(naming(to)) } }
+  const slot = `${to}/`
+  const deciding = folders(to).find((pattern) => naming(pattern).length > 0)
+  const carried = nearest !== undefined && !(deciding !== undefined && same(nearest, deciding))
+  if (carried && naming(slot).length > 0) return { refused: { reason: 'granted', pattern: slot, grants: ids(naming(slot)) } }
+  if (carried && channels.to) return { refused: { reason: 'channel', pattern: slot } }
+
+  const written = new Set<ChannelPattern>()
+  const first = new Map<string, Record<ChannelPattern, WrittenCan[ChannelPattern]>>()
+  const then = new Map<string, Record<ChannelPattern, WrittenCan[ChannelPattern]>>()
+  const canOf = (changed: typeof first, grant: (typeof grants)[number]) => {
+    let found = changed.get(grant.id)
+    if (!found) changed.set(grant.id, (found = { ...grant.can }))
+    return found
+  }
+  const add = (grant: (typeof grants)[number], pattern: ChannelPattern, at: ChannelPattern) => {
+    canOf(first, grant)[at] = grant.can[pattern]!
+    written.add(at)
+  }
+  if (!there) for (const grant of exact) add(grant, from, to)
+  if (carried) for (const grant of subtree) add(grant, nearest, slot)
+  for (const [id, can] of first) {
+    if (Object.keys(can).length > max) return { refused: { reason: 'full', grant: id } }
+    then.set(id, { ...can })
+  }
+  const remove = (grant: (typeof grants)[number], pattern: ChannelPattern) => {
+    delete canOf(then, grant)[pattern]
+    written.add(pattern)
+  }
+  for (const grant of exact) remove(grant, from)
+  // Its own subtree's lines, once no channel is under them: a folder's lines are the folder's.
+  if (nearest === `${from}/` && !channels.from) for (const grant of subtree) remove(grant, nearest)
+  const sorted = (changed: typeof first) => [...changed].map(([id, can]) => ({ id, can: writtenCan(can, Infinity) }))
+  return { first: sorted(first), then: sorted(then), patterns: [...written] }
+}

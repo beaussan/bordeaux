@@ -213,4 +213,31 @@ describe('bdx whoami', () => {
       rmSync(config, { recursive: true, force: true })
     }
   })
+
+  it('names a profile under another by its path, as upstream 0.80.0 does', async () => {
+    const board = createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      if (request.url !== '/me') return void response.end(JSON.stringify({ url: `http://${request.headers.host}`, audience: `http://${request.headers.host}`, project_id: null }))
+      response.end(JSON.stringify({
+        actor: 'github:1+claude/812', principal: 'github:1', kind: 'agent', handle: 'ada/claude/812', name: 'claude', avatar: null, profile: 'claude/812',
+        via: { name: 'ada', environment: null },
+        expiresAt: new Date(Date.now() + 90.5 * 60_000).toISOString(),
+        can: { '*': ['read'] },
+      }))
+    })
+    await new Promise<void>((resolve) => board.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(board.address() as AddressInfo).port}`
+    const config = mkdtempSync(join(tmpdir(), 'bdx-profile-'))
+    mkdirSync(join(config, 'bordeaux'))
+    const tokens = { [url]: { access_token: 'test-access', expires_at: new Date(Date.now() + 3_600_000).toISOString() } }
+    writeFileSync(join(config, 'bordeaux', 'credentials.json'), JSON.stringify({ current: url, boards: { [url]: { refresh_token: 'test-refresh', tokens } } }))
+    try {
+      const shown = await bdxIn(config, 'whoami', '--as', 'claude/812')
+      expect(shown.code).toBe(0)
+      expect(shown.stdout.split('\n')[0]).toBe('claude/812 via ada (github:1+claude/812)')
+    } finally {
+      board.close()
+      rmSync(config, { recursive: true, force: true })
+    }
+  })
 })

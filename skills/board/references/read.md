@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/read.md, Apache-2.0) at commit
-6e0daa35f1d43606d8fb397f989bbe5f06a8f802: `vercel board` is `bdx` here. -->
+4d08fb55f675a09f2f3dde665459a7c698b513ba: `vercel board` is `bdx` here. -->
 
 # Read a board
 

@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PIN = { version: '0.79.0', commit: '6e0daa35f1d43606d8fb397f989bbe5f06a8f802' }
+export const PIN = { version: '0.81.0', commit: '4d08fb55f675a09f2f3dde665459a7c698b513ba' }
 
 export const FILES = [
   // The board's data model: events, folds, and what they're made of.

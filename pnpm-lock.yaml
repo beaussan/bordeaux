@@ -24,8 +24,8 @@ importers:
         specifier: ^4.45.0
         version: 4.45.0(zod@4.6.7)
       '@vercel/board':
-        specifier: 0.79.0
-        version: 0.79.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
+        specifier: 0.81.0
+        version: 0.81.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
       chat:
         specifier: ^4.45.0
         version: 4.45.0(zod@4.6.7)
@@ -72,8 +72,8 @@ importers:
         specifier: workspace:*
         version: link:../bordeaux
       '@vercel/board':
-        specifier: 0.79.0
-        version: 0.79.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
+        specifier: 0.81.0
+        version: 0.81.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
     devDependencies:
       cf:
         specifier: ^1.0.0
@@ -1178,8 +1178,8 @@ packages:
   '@types/yargs@17.0.24':
     resolution: {integrity: sha512-6i0aC7jV6QzQB8ne1joVZ0eSFIstHsCrobmOtghM11yGlH0j43FKL2UhWdELkyps0zuf7qVTUVCCR+tgSlyLLw==}
 
-  '@vercel/board@0.79.0':
-    resolution: {integrity: sha512-F8/K0P4XOas6zGkpO6av76OkARBT38XVxX3XV7isFVxifTsd0kRjnAdy4K0S+cMH4GiUCk3URwrF/TkuZ5JfEg==}
+  '@vercel/board@0.81.0':
+    resolution: {integrity: sha512-v0dwbTPDNzfsXaha3T9h0pHSSQ/QSKPPWQNxKTu1t1C0V/FUA3dsxCPyKTJSJ5zJCzbUD26gFV6bIoS/EcW59A==}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -3000,7 +3000,7 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@vercel/board@0.79.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))':
+  '@vercel/board@0.81.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))':
     dependencies:
       '@vercel/oidc': 3.8.10
       jose: 6.2.18
