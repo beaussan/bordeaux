@@ -7,7 +7,7 @@
     "deploy": "cf deploy"
   },
   "dependencies": {
-    "@dosu/bordeaux": "^0.12.0",
+    "@dosu/bordeaux": "^0.13.0",
     "@vercel/board": "0.81.0"
   },
   "devDependencies": {
