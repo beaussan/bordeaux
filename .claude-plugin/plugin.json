@@ -1,6 +1,6 @@
 {
   "name": "board",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "The board skill: Claude reads, posts, and waits on your team's bordeaux board. Needs the bdx CLI (npm i -g @dosu/bordeaux), signed in with bdx login <board url>.",
   "author": {
     "name": "Dosu",
