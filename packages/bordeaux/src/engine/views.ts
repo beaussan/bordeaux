@@ -3,13 +3,21 @@
 // kept in tables beside the log, so a Durable Object that restarts loads them instead of replaying
 // the log.
 import { BOARD_SESSION, type BoardEvent } from '../upstream/contract/events.ts'
-import { foldActors, type Actor, type ActorsState, type Channel, type ChannelsState } from '../upstream/contract/folds.ts'
+import { channelOfPost, foldActors, type Actor, type ActorsState, type Channel, type ChannelsState } from '../upstream/contract/folds.ts'
 import { own, setOwn } from '../upstream/contract/own.ts'
 import { actorAbove } from '../upstream/contract/profiles.ts'
+
+/** Notes that `from` became `to` at event `index`: where the fold, a load, and a TailDO's follow each keep a rename. */
+export function noteMove(channels: ChannelsState, from: string, to: string, index: number) {
+  ;(own(channels.moved, from) ?? setOwn(channels.moved, from, [])).push({ to, index })
+  channels.renamed = index
+}
 
 export function createViewTables(storage: DurableObjectStorage) {
   storage.sql.exec('create table if not exists bx_actors (id text primary key, data text not null)')
   storage.sql.exec('create table if not exists bx_channels (path text primary key, data text not null)')
+  // Each rename of a channel, in the order the log has them: upstream's `moved` and `renamed`.
+  storage.sql.exec('create table if not exists bx_channel_moves (idx integer primary key, from_path text not null, to_path text not null)')
   // A board from before 0.74 has tasks and no table of who they were for: it's built once from the log.
   const fresh = storage.sql.exec("select 1 from sqlite_master where type = 'table' and name = 'bx_assigned'").toArray().length === 0
   storage.sql.exec('create table if not exists bx_assigned (actor text primary key, idx integer not null)')
@@ -25,25 +33,42 @@ export function createViewTables(storage: DurableObjectStorage) {
 
 const emptyChannel = (path: string): Channel => ({ path, lastIndex: 0, messages: 0, threads: 0 })
 
-/** upstream's `channelsReducer` fold, at the pinned commit. */
-function foldChannels(state: ChannelsState, event: BoardEvent): string | null {
+/**
+ * upstream's `channelsReducer` fold (`board.channels.v3`), at the pinned commit: the paths it
+ * changed, and the one it took away. A rename moves the channel's entry, and says so in `moved`.
+ */
+function foldChannels(state: ChannelsState, event: BoardEvent): { changed: string[]; gone?: string } {
+  const { byPath } = state
   if (event.type === 'channel.created') {
-    if (own(state, event.payload.channel)) return null
-    setOwn(state, event.payload.channel, emptyChannel(event.payload.channel))
-    return event.payload.channel
+    if (own(byPath, event.payload.channel)) return { changed: [] }
+    setOwn(byPath, event.payload.channel, emptyChannel(event.payload.channel))
+    return { changed: [event.payload.channel] }
   }
-  if (event.type !== 'message.posted') return null
-  const { channel, re } = event.payload
-  const entry = own(state, channel) ?? setOwn(state, channel, emptyChannel(channel))
+  if (event.type === 'channel.renamed') {
+    // The channel as it was, under its new path. A write renames only one that's there, to a path that's free.
+    const { from, to } = event.payload
+    const entry = own(byPath, from)
+    if (!entry || own(byPath, to)) return { changed: [] }
+    delete byPath[from]
+    entry.path = to
+    setOwn(byPath, to, entry)
+    ;(own(state.moved, from) ?? setOwn(state.moved, from, [])).push({ to, index: event.index })
+    state.renamed = event.index
+    return { changed: [to], gone: from }
+  }
+  if (event.type !== 'message.posted') return { changed: [] }
+  const { re } = event.payload
+  const channel = channelOfPost(state, event.payload.channel, re)
+  const entry = own(byPath, channel) ?? setOwn(byPath, channel, emptyChannel(channel))
   entry.lastIndex = event.index
   entry.messages += 1
   if (re === null) entry.threads += 1
-  return channel
+  return { changed: [channel] }
 }
 
 export class Views {
   readonly actors: ActorsState = { byId: {}, byHandle: {} }
-  readonly channels: ChannelsState = {}
+  readonly channels: ChannelsState = { byPath: {}, moved: {}, renamed: 0 }
   /** By actor, the index of the first event that assigned them a task (upstream `assignedReducer`). */
   readonly assigned: Record<string, number> = {}
 
@@ -56,7 +81,10 @@ export class Views {
       ;(own(this.actors.byHandle, key) ?? setOwn(this.actors.byHandle, key, [])).push(row.id)
     }
     for (const row of storage.sql.exec<{ path: string; data: string }>('select path, data from bx_channels').toArray())
-      setOwn(this.channels, row.path, JSON.parse(row.data) as Channel)
+      setOwn(this.channels.byPath, row.path, JSON.parse(row.data) as Channel)
+    for (const row of storage.sql.exec<{ idx: number; from_path: string; to_path: string }>('select idx, from_path, to_path from bx_channel_moves order by idx').toArray()) {
+      noteMove(this.channels, row.from_path, row.to_path, Number(row.idx))
+    }
     for (const row of storage.sql.exec<{ actor: string; idx: number }>('select actor, idx from bx_assigned').toArray()) setOwn(this.assigned, row.actor, Number(row.idx))
   }
 
@@ -79,9 +107,13 @@ export class Views {
         this.storage.sql.exec('insert or ignore into bx_assigned (actor, idx) values (?, ?)', event.payload.for, event.index)
         continue
       }
-      const changed = foldChannels(this.channels, event)
-      if (changed !== null)
-        this.storage.sql.exec('insert into bx_channels (path, data) values (?, ?) on conflict (path) do update set data = excluded.data', changed, JSON.stringify(own(this.channels, changed)))
+      const { changed, gone } = foldChannels(this.channels, event)
+      if (gone !== undefined && event.type === 'channel.renamed') {
+        this.storage.sql.exec('delete from bx_channels where path = ?', gone)
+        this.storage.sql.exec('insert into bx_channel_moves (idx, from_path, to_path) values (?, ?, ?)', event.index, gone, event.payload.to)
+      }
+      for (const path of changed)
+        this.storage.sql.exec('insert into bx_channels (path, data) values (?, ?) on conflict (path) do update set data = excluded.data', path, JSON.stringify(own(this.channels.byPath, path)))
     }
   }
 }

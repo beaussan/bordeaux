@@ -50,6 +50,12 @@ export type ThreadSummary = { root: Message; replies: number; last: Message | nu
 export interface MessageTables {
   /** The last log index applied. */
   position(): Promise<number>
+  /**
+   * The newest `channel.renamed` these tables are known to have applied, by its log index: 0
+   * before any. Each read that says where a message is brings it up to date from the snapshot
+   * its rows are of, so right after a read, none of its rows is of a rename newer than this.
+   */
+  renamed(): number
   /** Applies one board event, exactly once: an event at or below the position changes nothing. */
   apply(event: BoardEvent): Promise<void>
   /**
@@ -60,8 +66,13 @@ export interface MessageTables {
   message(id: number): Promise<Message | null>
   /** The message a post with this event ID created. A root's thread key is one. */
   byEventId(eventId: string): Promise<Message | null>
-  /** Each of `ids` as it was right after event `index`; one not posted by then is absent. */
+  /**
+   * Each of `ids` as it was right after event `index`; one not posted by then is absent. Its
+   * channel is the one it's in now: a rename changes no message, so no version holds it.
+   */
   messagesAt(ids: readonly number[], index: number): Promise<Map<number, Message>>
+  /** The channel each of `ids` is in now; one that isn't there is absent. */
+  channelsOf(ids: readonly number[]): Promise<Map<number, string>>
   /** A thread's root and every reply, deleted ones included, by ID. */
   thread(root: number): Promise<Message[]>
   messages(filter: MessageFilter, page: Page): Promise<{ messages: Message[]; position: number }>

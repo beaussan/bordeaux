@@ -393,6 +393,8 @@ export type ExplainPrincipal = {
   event?: string
   oidc?: string
   claims?: Record<string, string>
+  /** What the issuer's token is made out to, where that isn't the board's URL. */
+  audience?: string
   /** An app on the team, by its slug or client ID. */
   app?: string
 }
@@ -712,6 +714,15 @@ export function createBoardClient(options: ClientOptions) {
       return { ...page, next: page.next ?? null }
     },
     /**
+     * Gives a channel another path, with everything in it: `renameChannel('ada/notes', 'channels/notes')`
+     * moves it to another folder, since a folder is the start of a path. Needs `manage` where it is
+     * and where it goes. The channel keeps its access: the board writes the lines of its grants
+     * that decided it at its new path, a private channel's lock included, and refuses with 409
+     * `channel_granted` where it couldn't keep it. Watchers and follows name paths and stay where
+     * they are, and its old path is free.
+     */
+    renameChannel: (from: string, to: string) => call<{ channel: ChannelView }>('POST', '/channels/rename', { body: { from, to } }),
+    /**
      * Makes a channel before anything posts to it, as a first post would. Needs `read` and `post`
      * there. `created` is false when it was there already; it's left as it is.
      *
@@ -983,7 +994,7 @@ export function createBoardClient(options: ClientOptions) {
     /**
      * Which grants decide `channel`, and what they give: for you, or with manage at `*`, for the
      * principal `principal` names (`{ user }`, `{ project, environment }`, `{ github, workflow,
-     * branch, event }`, or `{ oidc, claims }`).
+     * branch, event }`, or `{ oidc, claims, audience }`).
      */
     explain: (channel: string, principal: ExplainPrincipal = {}) => {
       const { claims, ...rest } = principal

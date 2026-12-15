@@ -24,7 +24,7 @@
 
 ### How each upstream mismatch is handled under Q7
 
-| Problem in `@vercel/board` 0.81.0 | Workaround | Kind |
+| Problem in `@vercel/board` 0.83.1 | Workaround | Kind |
 | --- | --- | --- |
 | `sync-slack`, `sync-github`, and `sync-linear` import `@vercel/connect/chat` at load time | Alias it to a bordeaux stub in the Worker bundle | build-time alias |
 | The inspector's handler reads `app.js` with `node:fs` | bordeaux's own handler serves upstream's prebuilt `app.js` from Static Assets | re-hosted asset + own code |
@@ -34,6 +34,7 @@
 | No `http()` backend outside Node; `http()` never registers watchers | `@dosu/bordeaux/app` implements `Backend` | public seam |
 | `waitUntil` looks for Vercel's request context | Install `globalThis[Symbol.for('@vercel/request-context')]` per request | public-ish seam (global symbol) |
 | Discovery reads `x-vercel-oidc-token` and Vercel env vars | bordeaux sets `url` and `project`, and never sends those headers | public seam |
+| board() decides access in the Worker, and a channel's rename can land before the DO answers (0.83.0) | `Trust.decided` tags each access with the rename its grants had; the DO decides it again with `binding.accessNow` where it has a newer one, on upstream's vendored `renames.ts` | public seam + vendored module |
 
 Three of these depend on upstream details that aren't public API: the alias target's export
 names, the request-context symbol, and when the CLI re-reads `BOARD_TOKEN`. The upgrade skill must re-check both on every upstream

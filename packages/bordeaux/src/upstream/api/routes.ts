@@ -488,7 +488,13 @@ export const PrincipalInput = z.discriminatedUnion('kind', [
     branch: z.string().min(1).max(255).optional(),
     event: z.string().min(1).max(64).optional(),
   }),
-  z.strictObject({ kind: z.literal('oidc'), issuer: z.string().min(1).max(1000), claims: z.record(z.string().min(1).max(200), z.union([ClaimValue, z.array(ClaimValue).min(1).max(32)])) }),
+  // Its audience is what its tokens are made out to, where their issuer can't make one out to the board's URL.
+  z.strictObject({
+    kind: z.literal('oidc'),
+    issuer: z.string().min(1).max(1000),
+    claims: z.record(z.string().min(1).max(200), z.union([ClaimValue, z.array(ClaimValue).min(1).max(32)])),
+    audience: z.string().min(1).max(1000).optional(),
+  }),
   z.strictObject({ kind: z.literal('all-users') }),
   z.strictObject({ kind: z.literal('all-projects'), environments: Environments.optional() }),
   // An app by its slug or its client ID.
@@ -535,7 +541,8 @@ export const RevokeGrantBody = z.strictObject({ lockMeOut: LockMeOut }).optional
  * Which grant decides a channel, and what it gives, for the caller or a principal it names: a
  * `user` (by email, or by ID where the board can't look one up), a `project` in one `environment`
  * (production by default), a `github` repository's run (with its `workflow`, `branch`, and
- * `event`), or an `oidc` issuer's token with each `claim` as `name=value`.
+ * `event`), or an `oidc` issuer's token with each `claim` as `name=value`, made out to `audience`
+ * where that isn't the board's URL.
  */
 export const ExplainQuery = z
   .object({
@@ -549,12 +556,13 @@ export const ExplainQuery = z
     event: z.string().min(1).max(64).optional(),
     oidc: z.string().min(1).max(1000).optional(),
     claim: repeated.optional(),
+    audience: z.string().min(1).max(1000).optional(),
     app: z.string().min(1).max(200).optional(),
   })
   .refine((query) => [query.user, query.project, query.github, query.oidc, query.app].filter((value) => value !== undefined).length <= 1, 'name one principal: user, project, github, oidc, or app')
   .refine((query) => query.environment === undefined || query.project !== undefined, 'environment goes with project')
   .refine((query) => (query.workflow === undefined && query.branch === undefined && query.event === undefined) || query.github !== undefined, 'workflow, branch, and event go with github')
-  .refine((query) => query.claim === undefined || query.oidc !== undefined, 'claim goes with oidc')
+  .refine((query) => (query.claim === undefined && query.audience === undefined) || query.oidc !== undefined, 'claim and audience go with oidc')
 
 /** A grant's change: principals to add and to remove, and a `can` to replace its own. */
 export const UpdateGrantBody = z
@@ -890,6 +898,8 @@ export const ReactBody = z.object({ emoji: Emoji, remove: z.boolean().optional()
  * is told, never handed an open one.
  */
 export const CreateChannelBody = z.strictObject({ path: ChannelPath })
+/** A channel and the path it goes to. Both are in the body: a path holds slashes, so it's never part of a route's. */
+export const RenameChannelBody = z.strictObject({ from: ChannelPath, to: ChannelPath })
 /** At most this many labels in a label write's `if`. */
 export const LABEL_CONDITIONS_MAX = 16
 
@@ -1036,7 +1046,7 @@ export type PrincipalView =
   | { kind: 'user'; userId: string; email: string | null }
   | { kind: 'project'; projectId: string; name: string | null; environments: string[]; teamId: string | null }
   | { kind: 'github'; repositoryId: string | null; repository: string; workflow?: string; branch?: string; event?: string }
-  | { kind: 'oidc'; issuer: string; claims: Record<string, string | string[]> }
+  | { kind: 'oidc'; issuer: string; claims: Record<string, string | string[]>; audience?: string }
   | { kind: 'all-users' }
   | { kind: 'all-projects'; environments: string[] }
   | { kind: 'app'; clientId: string; name: string | null }
@@ -1496,6 +1506,11 @@ export const routes = {
   channels: { method: 'GET', path: '/channels', query: ChannelsQuery },
   /** Makes a channel before anything posts to it: needs `read` and `post` there. One that's there already is left as it is. */
   createChannel: { method: 'POST', path: '/channels', body: CreateChannelBody },
+  /**
+   * Gives a channel another path, with everything in it: needs `manage` where it is and where it goes. It keeps
+   * its access: the lines of its grants that decided it are written at its new path, or it's 409 `channel_granted`.
+   */
+  renameChannel: { method: 'POST', path: '/channels/rename', body: RenameChannelBody },
   actors: { method: 'GET', path: '/actors', query: ActorsQuery },
   /** One channel's messages across its threads: the newest, or those after one of its cursors. */
   channelMessages: { method: 'GET', path: '/messages', query: ChannelMessagesQuery },

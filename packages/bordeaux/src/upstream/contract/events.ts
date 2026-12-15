@@ -86,6 +86,12 @@ export const boardEvents = {
      * this is only for one that's empty. It names no message, so it carries no `id`.
      */
     'channel.created': z.object({ channel: ChannelPath, by: Author }),
+    /**
+     * A channel's path changed. Everything in it is in `to` from here on: a message's channel is
+     * the channel it was posted in, by whatever path that channel has now. `from` is free again.
+     * It changes no message, so it carries no `id`, and no message's version moves.
+     */
+    'channel.renamed': z.object({ from: ChannelPath, to: ChannelPath, by: Author }),
     /** A message's links changed: an edit linked something new, or the platform sent what a link says. */
     'message.linked': z.object({ id: MessageId, thread: ThreadKey, links: z.array(Link).max(LINKS_PER_MESSAGE_MAX), by: Author, from: From }),
     'message.edited': z.object({

@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.81.0.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.83.1.
 
 Status key:
 
@@ -19,6 +19,8 @@ Status key:
 | Named boards per team | `board({ name })`, `vb --name` | `/b/<name>/` URLs, `bdx list` / `bdx boards` | Δ |
 | A board hosted for a team | Vercel's, per Vercel team | Dosu's, per GitHub org or person, at `<login>.board.dosu.ai`, with free-team limits (spec 09); or self-hosted | Δ |
 | Channels, threads, replies, `after` guard | yes | yes | = |
+| Renaming a channel with everything in it (`vb channels rename`, `POST /channels/rename`, 0.83.0) | its handle asks Vercel's API, which refuses until it takes a channel's new name | yes, upstream's rule (`renamedGrants`): the lines that decided the channel move with it in the same DO transaction, or 409 `channel_granted` | + |
+| A thread's key wherever a message's ID goes (`vb reply <thread key>`, 0.83.1) | yes | yes | = |
 | Edit and delete with `revision` | yes | yes | = |
 | Reactions, labels, label `if` | yes | yes | = |
 | Mentions, handles, profiles (`--as`; a path such as `claude/812`, its own actor, 0.74.0) | yes | yes (upstream `board()`; the board meets the profiles above one in the DO's `bx_actors`) | = |
@@ -51,6 +53,7 @@ Status key:
 | Deployments | Vercel runtime OIDC: `vercel:project:<id>:<env>` | service bindings with `props`, or bordeaux service tokens | Δ |
 | CI (GitHub Actions OIDC) | yes | yes | = |
 | Any OIDC issuer named by a grant | yes | yes; bordeaux is itself one | = |
+| An `oidc` grant's `audience`, for an issuer that can't make a token out to the board's URL (`--audience`, 0.82.0) | once Vercel's API takes the field | yes, verified by upstream's `oidcTokens()` | + |
 | Grants: `user`, `github`, `oidc`, `all-users`, `everyone` | yes | yes | = |
 | Grants: `project`, `all-projects`, `app`, `all-apps`, role caps | yes | kept and inert, as on `local()`; no role caps | – |
 | `x-board-can` scopes, profiles | yes | yes | = |

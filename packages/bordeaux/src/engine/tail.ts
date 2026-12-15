@@ -9,7 +9,8 @@
 // page at a time through the backend's `events`, so the TailDO answers those pages over RPC.
 import { DurableObject } from 'cloudflare:workers'
 import type { Protocol } from '@vercel/board'
-import { foldActors, type ActorsState, type Message } from '../upstream/contract/folds.ts'
+import { foldActors, type ActorsState, type ChannelsState, type Message } from '../upstream/contract/folds.ts'
+import { createRenames, StaleAccess } from '../upstream/server/renames.ts'
 import type { BoardEvent } from '../upstream/contract/events.ts'
 import { linkedIds } from '../upstream/server/feed.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
@@ -19,6 +20,7 @@ import { envTeam, type Team } from '../worker/team.ts'
 import { DESTROYED } from '../worker/directory.ts'
 import { toWireError, type Envelope } from './do.ts'
 import { cursorAt } from './engine.ts'
+import { noteMove } from './views.ts'
 import { feedPage, Waiters, type FeedSource } from './feed-page.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import { Reloader, retried, type CallerVersion } from './reload.ts'
@@ -37,8 +39,14 @@ const REACH_MS = 2_000
 export class TailDO extends DurableObject<BordeauxEnv> {
   private name: string | null = null
   private team: Team | null = null
-  /** The last index followed, and who's who as of it; null until the first reader starts it. */
-  private at: { index: number; actors: ActorsState } | null = null
+  /**
+   * The last index followed, who's who as of it, and every rename of a channel up to it (a feed
+   * asks whether there was one; it reads no channel's counts, so `byPath` stays empty). Null until
+   * the first reader starts it.
+   */
+  private at: { index: number; actors: ActorsState; channels: ChannelsState } | null = null
+  /** What this TailDO has followed of the board's renames: a reader's access decided before one is decided again by the board. */
+  private readonly renames = createRenames()
   /** The newest events, in order, ending at `at.index`. */
   private kept: BoardEvent[] = []
   private readonly appended = new Waiters()
@@ -69,13 +77,25 @@ export class TailDO extends DurableObject<BordeauxEnv> {
     return this.reloader.spell(async () => {
       this.readers++
       try {
-        const caller = fromWire(wire)
-        const after = query.after !== undefined ? cursorAt(query.after) : undefined
         await this.follow()
-        if (after !== undefined) await this.reach(after)
-        return { ok: true, value: await feedPage(this.source, caller, query, after, this.hurried.signal) }
+        const caller = fromWire(wire, (access, at) => this.renames.guarded(access, at))
+        const after = query.after !== undefined ? cursorAt(query.after) : undefined
+        // Its access may have a rename this hasn't followed: the feed is read as of it, or later.
+        const needs = Math.max(after ?? 0, wire.renamed ?? 0)
+        if (needs > 0) await this.reach(needs)
+        // Still short of the caller's rename after catching up (one catch-up reads at most 500 events): the board answers it.
+        if (wire.renamed !== undefined && this.at!.index < wire.renamed) throw new StaleAccess()
+        const page = await feedPage(this.source, caller, query, after, this.hurried.signal)
+        if (!this.renames.stale(caller.principal.access)) return { ok: true, value: page }
+        throw new StaleAccess()
       } catch (error) {
-        return { ok: false, error: toWireError(error) }
+        // Decided before a rename this followed: the board decides it again, and answers what's there without a wait (upstream a2.ts `agreed`).
+        if (!(error instanceof StaleAccess)) return { ok: false, error: toWireError(error) }
+        try {
+          return (await this.board().call('events', wire, { ...query, wait: 0 }, board, version, team)) as Envelope
+        } catch (failed) {
+          return { ok: false, error: toWireError(failed) }
+        }
       } finally {
         this.readers--
         this.lingerUntil = Date.now() + LINGER_MS
@@ -105,8 +125,11 @@ export class TailDO extends DurableObject<BordeauxEnv> {
   private async follow() {
     this.starting ??= (async () => {
       const start = await this.board().tailStart()
-      this.at = { index: start.index, actors: start.actors }
+      this.at = { index: start.index, actors: start.actors, channels: { byPath: {}, moved: start.moved, renamed: start.renamed } }
       this.kept = []
+      // What was read while nothing followed may be from before a rename this never saw.
+      this.reads.clear()
+      this.renames.saw(start.renamed)
     })().catch((error: unknown) => {
       this.starting = null
       throw error
@@ -149,6 +172,12 @@ export class TailDO extends DurableObject<BordeauxEnv> {
         break
       }
       foldActors(at.actors, event)
+      if (event.type === 'channel.renamed') {
+        noteMove(at.channels, event.payload.from, event.payload.to, event.index)
+        this.renames.saw(event.index)
+        // A rename moves messages without changing them: what was read of where each is, is read again.
+        this.reads.clear()
+      }
       this.kept.push(event)
       at.index = event.index
       took = true
@@ -204,7 +233,18 @@ export class TailDO extends DurableObject<BordeauxEnv> {
 
   private readonly boardReads: BoardReads = {
     messagesAt: (ids, index) => this.messagesAt(ids, index),
-    // Where the messages a view links to live: a message never moves, so as of the follower is fine.
+    channels: async () => ({ state: this.at!.channels, index: this.at!.index }),
+    // Where each is now: the board has followed its log at least as far as this.
+    // The board may have renamed past what this followed: its answer says so, and a reader's access decided before that rename is stale.
+    channelsOf: async (ids) => {
+      if (ids.length === 0) return new Map()
+      const sorted = [...new Set(ids)].sort((a, b) => a - b)
+      const { channels, renamed } = await this.shared(`now:${sorted.join(',')}`, () => this.board().tailChannelsOf(sorted))
+      this.renames.saw(renamed)
+      return channels
+    },
+    renames: this.renames,
+    // Where the messages a view links to live: each read says where its message is now, and a rename followed here clears them.
     reader: async (access, messages) => {
       if (access.readsAll) return { access, channelOf: () => undefined }
       const ids = [...messages].flatMap((message) => linkedIds(message.links)).filter((id) => id > 0)

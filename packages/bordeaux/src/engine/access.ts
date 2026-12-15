@@ -10,7 +10,8 @@ export const ACCESS_SESSION = 'access'
 
 /** A grant as the fold keeps it: `event` is the index of the event that made it, null for a starting one. */
 export type GrantRow = { id: number; event: number | null; principals: GrantPrincipal[]; can: WrittenCan; by: string | null; at: number | null }
-export type AccessState = { grants: Record<string, GrantRow>; nextGrant: number }
+/** Grants by ID, the next ID, and the board's newest rename these grants have: its index in the board's log, 0 before any. */
+export type AccessState = { grants: Record<string, GrantRow>; nextGrant: number; renamed: number }
 
 /** The grants a board starts with, as upstream's do: g1 people, g2 projects, g3 apps (spec 03). */
 const STARTING_GRANTS: Record<string, GrantRow> = {
@@ -19,7 +20,7 @@ const STARTING_GRANTS: Record<string, GrantRow> = {
   3: { id: 3, event: null, principals: [{ kind: 'all-apps' }], can: { '*': ['read', 'post', 'react', 'label'] }, by: null, at: null },
 }
 
-export const startingAccess = (): AccessState => ({ grants: structuredClone(STARTING_GRANTS), nextGrant: 4 })
+export const startingAccess = (): AccessState => ({ grants: structuredClone(STARTING_GRANTS), nextGrant: 4, renamed: 0 })
 
 /** **Δ g4**: every bordeaux service token, with the reach a Vercel team's projects get (spec 03). */
 export const serviceGrant = (issuer: string) => ({
@@ -31,6 +32,7 @@ type AccessEvent =
   | { type: 'grant.created'; index: number; createdAt: Date; payload: { principals: GrantPrincipal[]; can: WrittenCan; by: string } }
   | { type: 'grant.updated'; index: number; createdAt: Date; payload: { id: number; principals: GrantPrincipal[]; can: WrittenCan; by: string } }
   | { type: 'grant.deleted'; index: number; createdAt: Date; payload: { id: number; by: string } }
+  | { type: 'channel.renamed'; index: number; createdAt: Date; payload: { index: number; by: string } }
 
 /** Upstream's access fold. */
 export function foldAccess(state: AccessState, event: AccessEvent): AccessState {
@@ -49,6 +51,9 @@ export function foldAccess(state: AccessState, event: AccessEvent): AccessState 
     case 'grant.deleted':
       delete state.grants[event.payload.id]
       break
+    case 'channel.renamed':
+      state.renamed = Math.max(state.renamed, event.payload.index)
+      break
   }
   return state
 }
@@ -62,6 +67,8 @@ export const accessEvents = {
   'grant.created': z.object({ principals: Principals, can: GrantCan, by: ActorId }),
   'grant.updated': z.object({ id: z.number().int().positive(), principals: Principals, can: GrantCan, by: ActorId }),
   'grant.deleted': z.object({ id: z.number().int().positive(), by: ActorId }),
+  /** The board renamed a channel at event `index` of its own log, in the same write as this and the updates right before it. */
+  'channel.renamed': z.object({ index: z.number().int().positive(), by: ActorId }),
 }
 
 export const grantId = (id: number) => `g${id}`
@@ -81,7 +88,12 @@ function principalView(principal: GrantPrincipal): PrincipalView {
     case 'github':
       return { ...principal, repositoryId: principal.repositoryId ?? null }
     case 'oidc':
-      return { kind: 'oidc', issuer: principal.issuer, claims: Object.fromEntries(Object.entries(principal.claims).map(([name, value]) => [name, typeof value === 'string' ? value : [...value]])) }
+      return {
+        kind: 'oidc',
+        issuer: principal.issuer,
+        claims: Object.fromEntries(Object.entries(principal.claims).map(([name, value]) => [name, typeof value === 'string' ? value : [...value]])),
+        ...(principal.audience !== undefined ? { audience: principal.audience } : {}),
+      }
     case 'all-projects':
       return { kind: 'all-projects', environments: [...principal.environments] }
     case 'app':
@@ -102,3 +114,19 @@ export const grantView = (row: GrantRow): GrantView => ({
 })
 
 export const storedGrant = (row: GrantRow): StoredGrant => ({ id: grantId(row.id), principals: row.principals, can: row.can })
+
+/** A channel's rename, as the grants see it: its paths, and whether another channel is under each (upstream trust.ts `Renaming`). */
+export type Renaming = { from: string; to: string; under: { from: boolean; to: boolean } }
+
+/**
+ * The grants' half of a rename, judged in the Worker, for the board's DO to append with the
+ * channel's: only while the access session's head is `ifIndex` and the channels under each path
+ * are as `under` says.
+ */
+export type RenameLines = { ifIndex: number; under: Renaming['under']; events: { type: 'grant.updated'; payload: unknown }[] }
+
+/** Whether a channel other than the renamed one is under each path (upstream writes.ts `writeRename`'s `under`). */
+export function underPaths(paths: readonly string[], from: string, to: string): Renaming['under'] {
+  const others = paths.filter((path) => path !== from && path !== to)
+  return { from: others.some((path) => path.startsWith(`${from}/`)), to: others.some((path) => path.startsWith(`${to}/`)) }
+}

@@ -12,12 +12,14 @@ export function concernedMessageId(event: BoardEvent): number | null {
 
 /** A root's thread summary: replies that aren't deleted, and the latest one's ID (its own when none). */
 export type Summary = { replies: number; at: number }
+/** A root as a reply's event finds it: its summary, and the channel it's in. */
+export type Root = Summary & { channel: string }
 
 /** What the tables hold before an event, as far as it matters to that event. */
 export type Before = {
   message: Message | undefined
-  /** Its root's summary, when it's a reply. */
-  root: Summary | undefined
+  /** Its root, when it's a reply. */
+  root: Root | undefined
   /** For a delete of a root's latest reply: the newest other reply that isn't deleted. */
   previousLast?: number | null
 }
@@ -57,6 +59,8 @@ export function project(before: Before, event: BoardEvent): Change {
   foldMessages(state, event)
   const after = state.byId[id]
   if (!after) return {}
+  // A reply is in its root's channel: one written as that channel was renamed names its old path.
+  if (event.type === 'message.posted' && before.root) after.channel = before.root.channel
   const change: Change = {}
   const created = current === undefined
   if (created || JSON.stringify(after) !== JSON.stringify(current))

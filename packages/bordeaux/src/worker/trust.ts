@@ -4,7 +4,7 @@
 // What's different: the state and the conditional append are RPCs, and a person is an owner when
 // the GitHub org says so (spec 03, decided Q2a).
 import { HttpError, type BoardBinding, type Identity, type Protocol } from '@vercel/board'
-import { checkGrantChange, compileAccess, parseCan, type Access, type GrantShape, type WrittenCan } from '../upstream/server/access.ts'
+import { authorize, checkGrantChange, compileAccess, parseCan, renamedGrants, type Access, type GrantShape, type GrantsRenameRefusal, type WrittenCan } from '../upstream/server/access.ts'
 import {
   checkCan,
   checkGrant,
@@ -20,10 +20,16 @@ import {
   type StoredGrant,
 } from '../upstream/server/auth.ts'
 import { badRequest, forbidden, notFound } from '../upstream/server/errors.ts'
-import { grantIndex, grantView, serviceGrant, storedGrant, type AccessState, type GrantRow } from '../engine/access.ts'
+import { grantIndex, grantView, serviceGrant, storedGrant, underPaths, type AccessState, type GrantRow, type RenameLines, type Renaming } from '../engine/access.ts'
 import type { Envelope } from '../engine/do.ts'
 
-type Board = { accessState(): Promise<{ state: AccessState; index: number }>; appendAccess(ifIndex: number, events: { type: string; payload: unknown }[]): Promise<Envelope> }
+type Board = {
+  accessState(): Promise<{ state: AccessState; index: number }>
+  appendAccess(ifIndex: number, events: { type: string; payload: unknown }[]): Promise<Envelope>
+  /** The board's channels' paths, and the grants with the access session's head, read together. */
+  renameState(): Promise<{ paths: string[]; access: { state: AccessState; index: number } }>
+}
+
 type In<M extends keyof Protocol> = Protocol[M]['input']
 type Out<M extends keyof Protocol> = Protocol[M]['output']
 
@@ -55,6 +61,45 @@ async function whileHeadMoves<T>(attempt: () => Promise<T>): Promise<T> {
       if (tries === 10) throw new HttpError(503, 'unavailable', 'the board kept changing while it checked: try again')
       await new Promise((resolve) => setTimeout(resolve, Math.random() * 5 * tries))
     }
+  }
+}
+
+/** `grants` with each of `changes` in place of the grant it changes (upstream trust.ts `withCans`). */
+const withCans = (grants: readonly StoredGrant[], changes: readonly { id: string; can: WrittenCan }[]): StoredGrant[] =>
+  grants.map((grant) => {
+    const change = changes.find((one) => one.id === grant.id)
+    return change ? { ...grant, can: change.can } : grant
+  })
+
+/**
+ * Why a channel can't keep its access through a rename (upstream trust.ts `renameRefused`): 409
+ * `channel_granted`. Each grant is named by its ID to whoever may list the grants (`listed`), and
+ * as `a grant` to anyone else.
+ */
+function renameRefused(refused: GrantsRenameRefusal, { from }: Renaming, listed: boolean): HttpError {
+  const refusal = (message: string, hint: string) => new HttpError(409, 'channel_granted', message, { hint })
+  const and = (ids: readonly string[]) => (ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : ids[0]!)
+  /** The grants as a sentence starts with them, and as it names them again. */
+  const these = (ids: readonly string[]) => (listed ? and(ids) : ids.length > 1 ? 'grants' : 'a grant')
+  const those = (ids: readonly string[]) => (listed ? and(ids) : ids.length > 1 ? 'those grants' : 'that grant')
+  switch (refused.reason) {
+    case 'nested': {
+      const [near, far] = refused.patterns
+      const [nearer, farther] = refused.grants
+      return refusal(
+        `${these(nearer)} at ${near} and ${these(farther)} at ${far} both decide ${from}: only one can go with it`,
+        `Take ${near} out of ${those(nearer)} or ${far} out of ${those(farther)}, or close ${near} to everyone.`,
+      )
+    }
+    case 'granted':
+      return refusal(
+        `${these(refused.grants)} ${refused.grants.length > 1 ? 'name' : 'names'} ${refused.pattern} already, and would decide ${from} there`,
+        `Take ${refused.pattern} out of ${those(refused.grants)}, or rename ${from} to another path.`,
+      )
+    case 'channel':
+      return refusal(`a channel is under ${refused.pattern} already, which the grants of ${from} would reach`, `Rename ${from} to a path with no channel under it.`)
+    case 'full':
+      return refusal(`${these([refused.grant])} reaches ${from} and has no room for another pattern`, `Take a pattern out of ${those([refused.grant])} first.`)
   }
 }
 
@@ -203,6 +248,29 @@ export function createTrust(options: {
     return { type: 'grant.updated', payload: { id: row.id, principals, can: next, by: identity.actor.id } }
   }
 
+  /**
+   * A 403 unless `identity` may rename the channel and change the grants as its rename would, on
+   * `before`, the grants it appends to (upstream trust.ts `mayRename`): `manage` where the channel
+   * is and where it goes, and `checkGrantChange`'s reach at each pattern a line is written or
+   * taken out at.
+   */
+  async function mayRename(identity: Identity, { from, to }: Renaming, patterns: readonly string[], before: readonly StoredGrant[], after: readonly GrantShape[]) {
+    const standing = await changerAccess(identity, before)
+    if (standing === null) return
+    // Also when no line changes: a grant, or a rename that put another channel at `from`, may have
+    // landed since the request's own grants were read.
+    authorize(standing.caller, 'manage', from)
+    authorize(standing.caller, 'manage', to)
+    if (patterns.length === 0) return
+    const refused = checkGrantChange({ ...standing, after, revoked: { can: Object.fromEntries(patterns.map((pattern) => [pattern, []])) } })
+    if (!refused) return
+    throw forbidden(
+      (await lists(identity))
+        ? `this token can't rename ${from}: its grants would change at ${refused.pattern}, where you can't manage grants`
+        : `this token can't rename ${from}: it needs manage wherever the channel's grants would change`,
+    )
+  }
+
   /** The principal an explain query names (upstream trust.ts `principalNamed`), with bordeaux's people. */
   function principalNamed(query: In<'explain'>): Known {
     if (query.user !== undefined) {
@@ -237,14 +305,22 @@ export function createTrust(options: {
     } catch {
       throw badRequest(`an oidc issuer is an https URL, got ${iss}`)
     }
-    return { id: `oidc:${name}:${claims.sub ?? 'explain'}`, kind: 'workflow', handle: claims.sub ?? 'oidc', facts: { issuer: 'oidc', iss, claims } }
+    return { id: `oidc:${name}:${claims.sub ?? 'explain'}`, kind: 'workflow', handle: claims.sub ?? 'oidc', facts: { issuer: 'oidc', iss, claims, ...(query.audience !== undefined ? { audiences: [query.audience] } : {}) } }
   }
+
+  /** The board's newest rename the grants in each array `stored()` answered had (upstream trust.ts `renamedIn`). */
+  const renamed = new WeakMap<readonly StoredGrant[], number>()
 
   return {
     /** What board() checks requests against. */
     async stored(): Promise<StoredGrant[]> {
-      return Object.values((await latest()).state.grants).map(storedGrant)
+      const { state } = await latest()
+      const grants = Object.values(state.grants).map(storedGrant)
+      renamed.set(grants, state.renamed)
+      return grants
     },
+    /** The newest rename `grants`, an array `stored()` answered, had: 0 for one it didn't. */
+    renamedIn: (grants: readonly StoredGrant[]) => renamed.get(grants) ?? 0,
     async grants(identity: Identity): Promise<Out<'grants'>> {
       await mayList(identity, 'list grants')
       return { grants: Object.values((await latest()).state.grants).sort((a, b) => a.id - b.id).map(grantView) }
@@ -286,6 +362,37 @@ export function createTrust(options: {
         capped: null,
         can: decided.permissions,
       }
+    },
+    /**
+     * A channel under another path, with everything in it, keeping its access (upstream writes.ts
+     * `writeRename` and trust.ts `renameLines`): the lines that decided it are written at its new
+     * path by `renamedGrants`' rule, judged here as a grant write is, and `renamed` hands them to
+     * the board's DO, which appends them with the rename, both or neither. It refuses
+     * (`{ moved: true }`) when a grant or another channel landed since this looked, and this looks
+     * again.
+     */
+    async renameChannel(identity: Identity, { from, to }: In<'renameChannel'>, renamed: (lines: RenameLines) => Promise<unknown>): Promise<Out<'renameChannel'>> {
+      const { access } = identity.principal
+      authorize(access, 'manage', from)
+      authorize(access, 'manage', to)
+      if (from === to) throw badRequest(`${from} is already its path`)
+      return whileHeadMoves(async () => {
+        const { paths, access: { state, index } } = await options.board().renameState()
+        if (!paths.includes(from)) throw notFound(`no channel ${from}`, 'channel_not_found')
+        if (paths.includes(to)) throw new HttpError(409, 'channel_exists', `${to} is a channel already`)
+        const rename: Renaming = { from, to, under: underPaths(paths, from, to) }
+        const before = Object.values(state.grants).map(storedGrant)
+        const result = renamedGrants({ grants: before, ...rename })
+        if ('refused' in result) throw renameRefused(result.refused, rename, await lists(identity))
+        await mayRename(identity, rename, result.patterns, before, withCans(before, result.then))
+        const events = result.then.map(({ id, can }) => ({
+          type: 'grant.updated' as const,
+          payload: { id: grantIndex(id)!, principals: state.grants[grantIndex(id)!]!.principals, can, by: identity.actor.id },
+        }))
+        const answer = (await renamed({ ifIndex: index, under: rename.under, events })) as { moved: true } | Out<'renameChannel'>
+        if ('moved' in answer) throw new Moved()
+        return answer
+      })
     },
     async revokeGrant(identity: Identity, { id, lockMeOut }: In<'revokeGrant'>): Promise<Out<'revokeGrant'>> {
       return whileHeadMoves(async () => {

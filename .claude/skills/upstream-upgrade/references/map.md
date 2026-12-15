@@ -36,7 +36,7 @@ start at the repo root. When an upgrade moves something, update this page too.
 | `src/contract/reducers.ts` | shimmed | `src/upstream/contract/reducers.ts`: bordeaux keeps these views in tables (`src/engine/views.ts`: `bx_actors`, `bx_channels`, `bx_assigned`). A new reducer needs a table, and a backfill from the log for boards made before it | [02](../../../../spec/02-model.md#reads) |
 | `src/store/sql.ts`, `project.ts`, `types.ts` | vendored | the DO's tables, over `src/engine/db.ts` | [08](../../../../spec/08-cloudflare.md#sqlite-schema-per-boarddo) |
 | `src/server/feed.ts`, `carried.ts`, `actors.ts`, `actors-page.ts` | vendored | the DO's reads (`src/engine/feed-page.ts`, `engine.ts`); the TailDO's feed (`src/engine/tail.ts`) | [08](../../../../spec/08-cloudflare.md#long-polls-sse-and-waiters) |
-| `src/server/a2.ts`, `reads.ts` | shimmed (shapes the feed uses) | `src/upstream/server/a2.ts`, `reads.ts` | |
+| `src/server/a2.ts`, `reads.ts` | shimmed (shapes the feed uses: since 0.83.0 `channels`, `channelsOf`, and `renames` too) | `src/upstream/server/a2.ts`, `reads.ts` | |
 
 ## The engine's ports
 
@@ -49,6 +49,7 @@ start at the repo root. When an upgrade moves something, update this page too.
 | `src/server/watch.ts` | ported | `src/engine/watchers.ts`; `src/app/index.ts` | [04](../../../../spec/04-watchers.md) |
 | `src/server/trust.ts` | ported | `src/worker/trust.ts` | [03](../../../../spec/03-identity-access.md#the-verifier-chain) |
 | `src/server/access.ts`, `grants.ts`, `auth.ts` | vendored, ported (`authorize`) | `src/upstream/server/`; `src/engine/access.ts`, `engine.ts` | [03](../../../../spec/03-identity-access.md#grants) |
+| `src/server/renames.ts` | vendored | what the board's DO and TailDO know of a channel's renames: `src/engine/engine.ts` `agreed`, `src/engine/tail.ts`; the Worker tags each access through `Trust.decided` (`src/worker/backend.ts`, `src/engine/identity.ts` `decidedAt`) | [03](../../../../spec/03-identity-access.md#a-channels-rename) |
 
 `grep -rn -E "upstream [a-z0-9/-]+\.ts" src` lists every port by function.
 

@@ -28,6 +28,8 @@ export const readerEvents = {
   'thread.unfollowed': z.object({ reader: Reader, thread: MessageId }),
   'thread.posted': z.object({ reader: Reader, thread: MessageId, at: At, when: Millis }),
   'log.taken': z.object({ reader: Reader, through: At }),
+  /** (server) The board renamed a channel `reader` has an item in: each of their items in `from` is in `to` from here on. */
+  'channel.renamed': z.object({ reader: Reader, from: ChannelPath, to: ChannelPath }),
   'item.arrived': z.object({ ...Item, channel: ChannelPath, arrived: MessageId, reasons: z.array(Reason).min(1), at: Millis.optional(), task: z.enum(['assigned', 'ready']).optional() }),
   'item.added': z.object({ ...Item, channel: ChannelPath, last: MessageId }),
   'item.removed': z.object({ ...Item, channel: ChannelPath }),

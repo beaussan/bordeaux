@@ -69,10 +69,15 @@ Requirements on the log:
 
 - A channel is a path: `[a-z0-9][a-z0-9_-]*` segments joined by `/`, at most 2048 characters.
 - It exists once its first post lands, or once `channel.created` does.
-- Its path never changes.
+- Its path changes only by a rename (`channel.renamed`, since 0.83.0), which takes everything in
+  it to the new path: each message keeps its ID and its version. The old path names no channel
+  after, so a post there makes a new one.
 - A trailing `/` in a filter means the subtree. Subtree matching compares string prefixes and
   never uses `LIKE`, because `_` is a legal character.
-- The channel listing comes from a fold: `path → { lastIndex, messages, threads }`.
+- The channel listing comes from a fold: `path → { lastIndex, messages, threads }`, and each rename
+  of a path, in order (upstream `board.channels.v3`). The DO keeps it in `bx_channels` and
+  `bx_channel_moves`. A message's channel is the `channel` column of its row, which a rename
+  moves in one statement; the copy in its `data` is the path it had when it last changed.
 
 ### Message
 
@@ -180,6 +185,7 @@ These are the `board` session's events, which `/events` and watchers see. Every 
 | --- | --- |
 | `message.posted` | `channel text re replyTo thread labels noSync by origin from attachments links schedule? blind? importedBy? along?` |
 | `channel.created` | `channel by` |
+| `channel.renamed` | `from to by` (since 0.83.0): shown to a reader of both paths |
 | `message.edited` / `.deleted` / `.linked` | `id text? links? by from` |
 | `reaction.added` / `.removed` | `id emoji by from` |
 | `labels.changed` | `id set unset by` |
@@ -201,6 +207,11 @@ These events are hidden from `/events` unless `all` is set: `actor.seen`, `threa
 - Deleting a task root: `task.canceled{reason:'deleted'}` **before** `message.deleted`.
 - An edit to an open task root by a non-owner: `message.edited` + `task.blocked{kind:'edited'}`.
 - Claiming a lapsed task: `task.expired(old epoch)` + `task.claimed`.
+- A channel's rename: `channel.renamed` in the board's session, and in the same transaction the
+  `access` session's `grant.updated` for each grant whose lines move, then its own
+  `channel.renamed { index, by }`, which names the board event. The channel is never at a path
+  without its lines. Upstream appends to both sessions with A2's `appendTogether`; the DO is
+  the log's only writer, so it appends both inside one SQLite transaction.
 
 ## Reads
 

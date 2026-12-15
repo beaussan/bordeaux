@@ -29,6 +29,8 @@ export type WriteContext = {
     position(): Promise<number>
     roots(filter: MessageFilter, page: Page): Promise<Awaited<ReturnType<MessageTables['roots']>>>
     reader(access: Access, messages: Iterable<Message>): Promise<Reader>
+    /** The board's channels, every rename of one, and the log's head they're of (upstream reads.ts `channels`). */
+    channels(): Promise<{ state: ChannelsState; index: number }>
   }
   /** Appends in the board's write lock, after everything before it. */
   exclusive<T>(write: () => Promise<T>): Promise<T>

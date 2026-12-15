@@ -28,6 +28,7 @@ import type {
   TasksPage,
   TasksQuery,
   CreateChannelBody,
+  RenameChannelBody,
   Discovery,
   DeleteBody,
   EditBody,
@@ -135,6 +136,8 @@ export type Protocol = {
   channels: { input: Input<typeof ChannelsQuery>; output: ChannelsPage }
   /** `created` is false for a channel that was there already, made by a post or another create. */
   createChannel: { input: Input<typeof CreateChannelBody>; output: { channel: ChannelView; created: boolean } }
+  /** The channel under its new path. 404 `channel_not_found` for no channel at `from`; 409 `channel_exists` for one at `to`. */
+  renameChannel: { input: Input<typeof RenameChannelBody>; output: { channel: ChannelView } }
   /** Everyone, or with `id`, only those: a board that doesn't narrow by ID may answer everyone. */
   /** `next`: what `after` takes for the page after this one, or null at the last. A board from before pages answers none, and everyone at once. */
   actors: { input: Input<typeof ActorsQuery>; output: { actors: (Actor & Pick<ActorView, 'verified'>)[]; cursor: string; next?: string | null } }

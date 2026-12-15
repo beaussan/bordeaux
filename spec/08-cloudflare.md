@@ -31,6 +31,9 @@ directly.
     is not exposed.
   - The DO still enforces permissions using the caller's access. Upstream's write functions
     re-check the proof's channel, and bordeaux ports that check.
+  - **Since 0.83.0** the caller also says which channel rename the grants that decided its
+    access had (`renamed`). Where the DO has a newer one, it decides the access again before it
+    answers by any channel's path ([03](03-identity-access.md#a-channels-rename)).
 - `bind(binding)` stores the binding so background work can reach the policy:
   `subscriptions` (config watcher tails and `@sync`), `run`, `receive`, `accessNow`, `handle`,
   `readSource`, `typing`, and `url`.
@@ -59,7 +62,7 @@ directly.
 | --- | --- |
 | `bx_log(session, idx, id, type, payload JSON, created_at)` | the append-only log. PK `(session, idx)`, UNIQUE `id`. Payloads are checked against upstream's event schemas as they're appended. |
 | `board_messages`, `board_versions`, `board_terms`, `board_sync_threads`, `board_external_threads`, `board_copies`, `board_external_messages` | upstream's tables from `store/sql.ts` `ddl()`, unchanged |
-| `bx_channels`, `bx_actors`, `bx_assigned` | folded state that upstream keeps as A2 reducers (`channelsReducer`, `actorsReducer`, `assignedReducer`), written in the log's transaction. `bx_actors` holds the profiles the fold meets above one that's seen (`claude` for `claude/812`, since 0.74.0). `bx_assigned` is built once from the log when a board from before 0.74.0 first starts. A post's client ID is `board_messages.event_id`. |
+| `bx_channels`, `bx_channel_moves`, `bx_actors`, `bx_assigned` | folded state that upstream keeps as A2 reducers (`channelsReducer`, `actorsReducer`, `assignedReducer`), written in the log's transaction. `bx_actors` holds the profiles the fold meets above one that's seen (`claude` for `claude/812`, since 0.74.0). `bx_assigned` is built once from the log when a board from before 0.74.0 first starts. `bx_channel_moves` holds each rename of a channel, in order (since 0.83.0). A post's client ID is `board_messages.event_id`. |
 | `access_state`, `schemas`, `schedules`, `registry` | small folded side states, stored as JSON rows |
 | `bx_state` rows `reader:<actor>`, `following:<actor>` | **As built:** each reader session's fold, with the index it reflects; a read catches it up from the log, so one that's missing is rebuilt |
 | `tasks_needs(need, task)` | **Δ** dependents index |
@@ -143,8 +146,13 @@ measured").
 - The TailDO follows the board with one long-poll (`tailFollow`), keeping the newest 2,000
   events and who's who as of them. Each reader's page is upstream's `pollFeed` with no wait,
   run in the TailDO; what only the board has (messages at an index, older events) it reads
-  once for every reader that asks the same, and keeps, since it never changes. It stops
-  following a minute after its last reader.
+  once for every reader that asks the same, and keeps. It stops following a minute after its
+  last reader.
+- **Since 0.83.0** a message's channel can change: a rename moves it without changing it. A
+  rename the TailDO follows clears the reads it keeps, and a feed that meets one asks the board
+  where each message is now (`tailChannelsOf`). A reader whose access was decided before a
+  rename the TailDO has seen is answered by the board's DO, which decides the access again, with
+  no wait.
 - A reader's first page comes from the board, so its cursor can be ahead of the TailDO: it
   waits up to 2 seconds for the follower, then reads the board itself.
 - **Δ from this sketch:** no WebSockets. `board()` drives SSE in the Worker a page at a time

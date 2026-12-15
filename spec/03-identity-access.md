@@ -236,12 +236,30 @@ Principal kinds on bordeaux:
 | `user{email}` | accepted (login board) |
 | `user{userId}` | accepted when the ID is a login |
 | `github{repository, workflow?, branch?, event?}` | accepted |
-| `oidc{issuer, claims}` | accepted; `issuer` may be bordeaux itself |
+| `oidc{issuer, claims, audience?}` | accepted; `issuer` may be bordeaux itself. With `audience` (since 0.82.0) the board also takes that issuer's tokens made out to it, and such a token fits only the grants that name its audience. upstream's `oidcTokens()` verifies them, with the audiences `board()` reads from the grants |
 | `all-users`, `everyone` | accepted |
 | `project`, `all-projects`, `app`, `all-apps` | kept as written and inert, as on `local()` (g2 and g3 too) |
 
 Private channels follow upstream: `createChannel(path, { private: true })` writes two grants
 and the channel in one batch.
+
+### A channel's rename
+
+A rename keeps the channel's access (since 0.83.0). The Worker judges the grants' half as it
+judges any grant write: upstream's `renamedGrants` says which lines move to the new path, a
+caller who couldn't write those lines is refused (upstream trust.ts `mayRename`), and a channel
+that couldn't keep its access is a 409 `channel_granted`. The board's DO appends the lines and
+the rename in one transaction, only while the grants and the channels under either path are as
+the Worker read them; otherwise the Worker looks again.
+
+**Δ An access decided before a rename.** board() decides each request's access in the Worker
+from the grants as they were, and the access crosses to the DO as a summary. A rename that lands
+in between would pair the channel's new path with its old grants. So the Worker says which
+rename the grants it decided from had (`Trust.decided`, `WireIdentity.renamed`), and where the
+DO has a newer one, the call runs again with what its caller may do now (`binding.accessNow`):
+upstream a2.ts `agreed`, on its vendored `renames.ts`. A write runs again only while it has
+written nothing. The TailDO hands such a feed read to the board's DO, which answers it without
+a wait.
 
 ## Middleware
 

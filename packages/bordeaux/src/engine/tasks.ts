@@ -6,7 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { MessageView, Protocol, TaskClaim } from '@vercel/board'
 import type { BoardEvent } from '../upstream/contract/events.ts'
 import { foldMessages, type Message, type MessagesState, type Task } from '../upstream/contract/folds.ts'
-import { actorsReducer, channelsReducer } from '../upstream/contract/reducers.ts'
+import { actorsReducer } from '../upstream/contract/reducers.ts'
 import { OPEN_TASK_STATES, TASK_BATCH_MAX, TASK_KEY_MAX, TASK_LABEL, TASK_NEEDS_MAX, TASK_NOTE_MAX, TaskHoldKind, type TaskState } from '../upstream/contract/schemas.ts'
 import { isOrUnder, isProfileName, leads, nameOrUnder, underPrefix } from '../upstream/contract/profiles.ts'
 import { batchPlan, type BatchNeed } from '../upstream/contract/task-batch.ts'
@@ -400,10 +400,10 @@ export function createTasks(options: {
    */
   async function within(filter: MessageFilter, access: Access, permission: Permission): Promise<{ filter: MessageFilter; through: number }> {
     if (access.everywhere(permission)) return { filter, through: Number.POSITIVE_INFINITY }
-    const { state, index } = await writes().session.state(channelsReducer)
+    const { state, index } = await writes().reads.channels()
     const { channel, ...rest } = filter
     const inside = (path: string) => !channel || path === channel.path || (channel.subtree && path.startsWith(`${channel.path}/`))
-    return { filter: { ...rest, channels: Object.keys(state).filter((path) => inside(path) && access.can(permission, path)) }, through: index }
+    return { filter: { ...rest, channels: Object.keys(state.byPath).filter((path) => inside(path) && access.can(permission, path)) }, through: index }
   }
 
   /**
@@ -468,6 +468,8 @@ export function createTasks(options: {
       const root = mine ?? pool
       // A caller that stopped waiting takes nothing: a task claimed for no one would sit out its lease.
       if (!root || signal.aborted) return { position, events: [] }
+      // Proved where the task is, as the tables have it: the channels were listed a moment before, and one may have been renamed since.
+      authorize(principal.access, 'label', root.channel)
       const { events, claim } = claiming(root, root.task, identity, input.lease, token)
       read.taken = { root, claim }
       return { position, events: seen ? [seen, ...events] : events }

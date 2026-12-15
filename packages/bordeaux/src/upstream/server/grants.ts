@@ -6,15 +6,17 @@ import type { GrantPrincipal } from './auth.ts'
 /**
  * Who asks, as a verified token says, in the terms grants name them by. A repository's runs are
  * one actor, and so are an issuer's tokens for one `sub`, though a grant may ask more of a token
- * than which actor it's for (a branch, a workflow, another claim). With `every`, the caller is
- * every token of its actor at once, and `grantAccess` answers what any of them may do, added up.
+ * than which actor it's for (a branch, a workflow, another claim). An issuer's token made out to
+ * something other than the board carries its `audiences`. With `every`, the caller is
+ * every token of its actor at once, whatever each is made out to, and `grantAccess` answers what
+ * any of them may do, added up.
  * That's what an actor's inbox is filled by, never what a request is shown.
  */
 export type Caller =
   | { kind: 'user'; userId: string }
   | { kind: 'project'; projectId: string; environment: string; teamId?: string }
   | { kind: 'github'; repository: string; repositoryId?: string; workflowRef?: string; ref?: string; event?: string; every?: true }
-  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, unknown>>; every?: true }
+  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, unknown>>; audiences?: readonly string[]; every?: true }
   | { kind: 'app'; clientId: string }
 
 /** A grant as the decision reads it: whom it names, and what it gives where. */
@@ -45,11 +47,31 @@ export type GrantFacts<G extends DecidingGrant = DecidingGrant> = {
 export type GrantSource<G extends DecidingGrant = DecidingGrant> = { grant: G }
 
 /**
+ * What an issuer's tokens are made out to, when asked of one kind of them: the board (null), or
+ * the audiences they carry. Left out, it's what the caller says, and anything for every token of
+ * an actor at once.
+ */
+type MadeOutTo = readonly string[] | null
+
+/**
+ * Whether an issuer's token fits `principal` by what it's made out to. One made out to the board
+ * fits any grant on its issuer. One made out to something else fits only a grant that names that
+ * audience, so naming one opens it for that grant alone.
+ */
+function fitsAudience(principal: Extract<GrantPrincipal, { kind: 'oidc' }>, caller: Extract<Caller, { kind: 'oidc' }>, made?: MadeOutTo): boolean {
+  // Any token of a subject: a grant that names the subject matches whatever a token is made out to.
+  if (made === undefined && caller.every && Object.hasOwn(principal.claims, 'sub')) return true
+  const audiences = made === undefined ? (caller.audiences ?? null) : made
+  return audiences === null || (principal.audience !== undefined && audiences.includes(principal.audience))
+}
+
+/**
  * How close `principal` is to the caller, or null when it doesn't name it: `principal` for its own
  * user, project, repository's runs, issuer's claims, or app; `group` for every person, every
- * project on the team in its environments, or every app on it; `everyone` for everyone.
+ * project on the team in its environments, or every app on it; `everyone` for everyone. `made`
+ * asks it of an issuer's tokens made out to one thing.
  */
-export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'caller' | 'member' | 'teamProject' | 'teamApp'>): Level | null {
+export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'caller' | 'member' | 'teamProject' | 'teamApp'>, made?: MadeOutTo): Level | null {
   const { caller } = facts
   switch (principal.kind) {
     case 'everyone':
@@ -89,6 +111,7 @@ export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'call
     case 'oidc':
       return caller.kind === 'oidc' &&
         caller.issuer === principal.issuer &&
+        fitsAudience(principal, caller, made) &&
         Object.entries(principal.claims).every(([name, allowed]) => {
           // Any token of a subject: a grant that names the subject matches by it alone. One that names none is matched as written.
           if (caller.every && name !== 'sub' && Object.hasOwn(principal.claims, 'sub')) return true
@@ -118,14 +141,14 @@ export function subPrefix(value: string): string | null {
 
 const RANK: Record<Level, number> = { principal: 0, group: 1, everyone: 2 }
 
-/** The grants that name the caller, each as close as its closest principal; without `everyone`'s, when `own`. */
-export function matchedFor<G extends DecidingGrant>(facts: GrantFacts<G>, own = false): Matched<GrantSource<G>>[] {
+/** The grants that name the caller, each as close as its closest principal; without `everyone`'s, when `own`. `made` asks it of an issuer's tokens made out to one thing. */
+export function matchedFor<G extends DecidingGrant>(facts: GrantFacts<G>, own = false, made?: MadeOutTo): Matched<GrantSource<G>>[] {
   const matched: Matched<GrantSource<G>>[] = []
   for (const grant of facts.grants) {
     let best: Level | null = null
     for (const principal of grant.principals) {
       if (own && principal.kind === 'everyone') continue
-      const level = levelOf(principal, facts)
+      const level = levelOf(principal, facts, made)
       if (level !== null && (best === null || RANK[level] < RANK[best])) best = level
     }
     if (best !== null) matched.push({ level: best, can: grant.can, source: { grant } })
@@ -181,12 +204,21 @@ function bare(caller: Caller): Caller {
  * it in one of them. So a grant that takes a channel from one branch's runs takes it from no
  * other's. Where a token of one such grant always matches another that takes away what the first
  * gives, these give more than any token gets.
+ *
+ * An issuer's tokens are made out to the board, or to an audience a grant names for them, and one
+ * made out to an audience matches the grants that name it alone. So each of those is worked out
+ * apart: a grant for the board's tokens takes nothing from the ones made out to an audience.
  */
 function kinds<G extends DecidingGrant>(facts: GrantFacts<G>): Matched<GrantSource<G>>[][] {
-  const always = matchedFor({ ...facts, caller: bare(facts.caller) })
-  const level = new Map(always.map((found) => [found.source.grant, found.level]))
-  const more = matchedFor(facts).filter((found) => level.get(found.source.grant) !== found.level)
-  return [always, ...more.map((found) => [...always.filter((other) => other.source.grant !== found.source.grant), found])]
+  const { caller } = facts
+  const named = facts.grants.flatMap((grant) => grant.principals.flatMap((principal) => (principal.kind === 'oidc' && principal.audience !== undefined && levelOf(principal, facts, [principal.audience]) !== null ? [principal.audience] : [])))
+  return [null, ...new Set(named)].flatMap((audience) => {
+    const made = audience === null ? null : [audience]
+    const always = matchedFor({ ...facts, caller: bare(caller) }, false, made)
+    const level = new Map(always.map((found) => [found.source.grant, found.level]))
+    const more = matchedFor(facts, false, made).filter((found) => level.get(found.source.grant) !== found.level)
+    return [always, ...more.map((found) => [...always.filter((other) => other.source.grant !== found.source.grant), found])]
+  })
 }
 
 /**

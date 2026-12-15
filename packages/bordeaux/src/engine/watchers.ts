@@ -6,13 +6,13 @@
 // Δ Matching uses the access a registrant had when it registered (its `x-board-can`-free summary),
 // and every pull filters again by what it may read then: a narrower view, never a wider one.
 // Δ A registration with a `url` is woken (`POST <url>/wake`) when it has matches, by the DO's alarm.
-import { HttpError, type BoardEventView, type Identity, type MatchView, type RegistrationView } from '@vercel/board'
+import { HttpError, type BoardEventView, type Identity, type MatchView, type MessageView, type RegistrationView } from '@vercel/board'
 import { compileAccess, type AccessSummary } from '@vercel/board/access'
 import { derivedId } from '../upstream/client/ids.ts'
 import type { BoardEvent } from '../upstream/contract/events.ts'
 import type { ActorsState, Message } from '../upstream/contract/folds.ts'
 import type { Access } from '../upstream/server/access.ts'
-import { compileFilter, eventView, foldEvent, loadBefore, view } from '../upstream/server/feed.ts'
+import { compileFilter, eventView, foldEvent, indexOf, loadBefore, view } from '../upstream/server/feed.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
 import { compileWatcher } from '../upstream/server/watch-spec.ts'
 import { canonicalWatchers, type SyncEntrySpec, type WatcherSpec } from '../upstream/server/watchers-hash.ts'
@@ -162,20 +162,65 @@ const leaseId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b)
 
 type Leased = { id: string; queue: string; thread: string; event: unknown; lease: string; attempt: number }
 
-/** Leases each queue's oldest match that's free, which the registrant may still have (upstream `pull`). */
-export function pull(state: QueueState, options: { access: Access; limit: number; now: number }): { events: QueueEvent[]; matches: MatchView[] } {
-  const { events, leased } = lease(state, { ...options, queues: (queue) => !queue.startsWith('@inbox:'), visible: (event, queue) => readable(options.access, event, queue) })
+/** The message a queued event is about, by its log index: none for an event about no message (upstream registered.ts `messageOf`). */
+const messageOf = (event: unknown): number | null => {
+  const id = (event as BoardEventView).message?.id
+  return id === undefined ? null : indexOf(id)
+}
+
+/**
+ * A queued event with its message where it is `now` (upstream registered.ts `placed`). A match
+ * keeps the event as it was made, with the path its channel had then: after a rename the message
+ * is under another, and that path's access is the one a pull answers to.
+ */
+function placed(event: unknown, now: ReadonlyMap<number, string>): unknown {
+  const held = event as { type: string; payload?: Record<string, unknown>; message?: MessageView; before?: MessageView }
+  const at = messageOf(event)
+  const channel = at === null ? undefined : now.get(at)
+  if (!held.message || channel === undefined || channel === held.message.channel) return event
+  return {
+    ...held,
+    // A post's payload names its channel too.
+    ...(held.type === 'message.posted' && held.payload ? { payload: { ...held.payload, channel } } : {}),
+    message: { ...held.message, channel },
+    ...(held.before ? { before: { ...held.before, channel } } : {}),
+  }
+}
+
+/** The messages the queue heads a pull may hand out are about: what it asks where each is now, before it pulls. */
+export function headMessages(state: QueueState, now: number): number[] {
+  return Object.values(state.queues).flatMap((ids) => {
+    const head = state.pending[ids[0]!]!
+    return head.queue.startsWith('@inbox:') || !free(head, now) ? [] : (messageOf(head.event) ?? [])
+  })
+}
+
+/**
+ * Leases each queue's oldest match that's free, which the registrant may still have (upstream
+ * `pull`). Each is checked where its message is now, which `channelsNow` says of the messages a
+ * rename moved (`headMessages`' messages), and handed out with that channel.
+ */
+export function pull(state: QueueState, options: { access: Access; limit: number; now: number; channelsNow: ReadonlyMap<number, string> }): { events: QueueEvent[]; matches: MatchView[] } {
+  const now = options.channelsNow ?? new Map<number, string>()
+  const { events, leased } = lease(state, {
+    ...options,
+    queues: (queue) => !queue.startsWith('@inbox:'),
+    shown: (head) => {
+      const event = placed(head.event, now)
+      return readable(options.access, event, head.queue) ? { event } : null
+    },
+  })
   return { events, matches: leased.map(({ id, queue, thread, lease, attempt, event }) => ({ id, watcher: queue, thread, lease, attempt, event: event as BoardEventView })) }
 }
 
 /** Leases the platform events the registrant pushed for sync key `key`, while it may still sync somewhere (upstream `pullInbox`). */
 export function pullInbox(state: QueueState, key: string, options: { access: Access; limit: number; now: number }): { events: QueueEvent[]; leased: Leased[] } {
   const queue = inboxQueue(key)
-  return lease(state, { ...options, queues: (name) => name === queue, visible: () => options.access.anywhere('sync') })
+  return lease(state, { ...options, queues: (name) => name === queue, shown: (head) => (options.access.anywhere('sync') ? { event: head.event } : null) })
 }
 
-/** Leases what's free in the queues `queues` picks: each one's oldest item, which `visible` says its registrant may still have (upstream `lease`). */
-function lease(state: QueueState, options: { limit: number; now: number; queues: (queue: string) => boolean; visible: (event: unknown, queue: string) => boolean }): { events: QueueEvent[]; leased: Leased[] } {
+/** Leases what's free in the queues `queues` picks: each one's oldest item, as `shown` says its registrant may still have it (upstream `lease`). */
+function lease(state: QueueState, options: { limit: number; now: number; queues: (queue: string) => boolean; shown: (head: Pending) => { event: unknown } | null }): { events: QueueEvent[]; leased: Leased[] } {
   const events: QueueEvent[] = []
   const leased: Leased[] = []
   for (const ids of Object.values(state.queues)) {
@@ -191,19 +236,20 @@ function lease(state: QueueState, options: { limit: number; now: number; queues:
         continue
       }
     }
-    if (!options.visible(head.event, head.queue)) {
+    const seen = options.shown(head)
+    if (!seen) {
       events.push({ type: 'watch.skipped', payload: { matched: head.id, reason: "its registrant can't have it anymore" } })
       continue
     }
     const lease = leaseId()
     events.push({ type: 'watch.leased', payload: { matched: head.id, lease, until: options.now + LEASE_MS } })
-    leased.push({ id: head.id, queue: head.queue, thread: head.thread, lease, attempt: attempts, event: head.event })
+    leased.push({ id: head.id, queue: head.queue, thread: head.thread, lease, attempt: attempts, event: seen.event })
   }
   return { events, leased }
 }
 
 /** Leases every queue's oldest free item, whatever it is: the board's own runner takes them all. */
-export const leaseAll = (state: QueueState, options: { limit: number; now: number }) => lease(state, { ...options, queues: () => true, visible: () => true })
+export const leaseAll = (state: QueueState, options: { limit: number; now: number }) => lease(state, { ...options, queues: () => true, shown: (head) => ({ event: head.event }) })
 
 /** How a pulled match went: done, skipped, or an error that waits, then tries again (upstream `ack`). */
 export function ack(state: QueueState, id: string, body: { lease: string; error?: string | undefined; skip?: boolean | undefined }, now: number, tries = MATCH_TRIES): QueueEvent[] {

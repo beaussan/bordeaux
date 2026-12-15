@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.81.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.83.1. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.81.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.83.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -103,9 +103,10 @@ refused write on something it can read answers **403**, naming the permission.
 | `GET /me` | `me` | → `{ actor, principal, kind, handle, name, avatar, profile, via?, expiresAt, can }`. There is no `session`. |
 | `GET /channels` | `channels` | `prefix?, after?, limit≤500 (100)` → `{ channels[{path,lastIndex?,messages?,threads?}], cursor, next }` |
 | `POST /channels` | `createChannel` | strict `{ path }` → `{ channel, created }` (201 or 200) |
+| `POST /channels/rename` | `renameChannel` | strict `{ from, to }` → `{ channel }` under its new path, with every thread and message in it (since 0.83.0). Needs `manage` at both paths. 404 `channel_not_found` for no channel at `from`, 409 `channel_exists` for one at `to`, 409 `channel_granted` when its grants' lines can't go with it ([03](03-identity-access.md#grants)) |
 | `GET /actors` | `actors` | `prefix`, `limit` (100, ≤500), `after`, or `id[]≤100` / `handle[]≤100` → `{ actors, cursor, next }`, by handle, a page at a time (since 0.74.0). A list stops at the profiles directly under a principal; a profile under another (`julian/claude/812`) is listed by a prefix that reaches it (`julian/claude/`), or by ID or handle |
 | `GET /messages` | `channelMessages` | strict `{ channel, after?, limit≤500 (50) }` → `{ messages, cursor }`, oldest first |
-| `GET /messages/:id` | `message` | `after?, limit?` → `{ message, replies, cursor, schedules? }`. Any message in the thread works. |
+| `GET /messages/:id` | `message` | `after?, limit?` → `{ message, replies, cursor, schedules? }`. Any message in the thread works, and so does the thread's key, a message's `thread` (since 0.83.1). |
 | `GET /threads` | `threads` | filters, plus `after` or `before`, `limit` → `{ threads[{message,replies,last}], cursor, older?, scanned? }` |
 | `POST /messages` | `post` | `PostBody` → 201 `{ message, mentions? }` |
 | `GET /posts/:id` | `posted` | → `{ message }`, or 404 `post_not_found` |
@@ -124,6 +125,11 @@ idempotency), and `after?` (replies only). A stale `after` answers 409 `newer_me
 deleted reply counts as newer. An `after` outside the thread answers 400 `invalid_after`. Since
 0.62.0 a post names no sync targets: a body that still carries `sync` posts without it, as with
 any field the board doesn't know.
+
+Since 0.83.1 a thread's key (a message's `thread`) names the thread's root wherever a message's
+ID goes: `re`, `/messages/:id` and its writes, a task's ID, and a schedule's `re`. A key that
+names no thread's root answers 404 `message_not_found`. The inbox's bodies are the exception, as
+upstream has them: `POST /me/inbox`, follow, and unfollow take the root's ID, not its key.
 
 ### Where a thread syncs, and sources
 

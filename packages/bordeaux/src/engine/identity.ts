@@ -2,7 +2,7 @@
 // backend a caller whose access is a compiled object; RPC carries data, so the Worker sends its
 // summary and the DO compiles it again (`compileAccess` is upstream's public API).
 import type { Caller, Identity, SelfCaller } from '@vercel/board'
-import { compileAccess, FULL_ACCESS, parseCan, type AccessSummary } from '@vercel/board/access'
+import { compileAccess, FULL_ACCESS, parseCan, type Access, type AccessSummary } from '@vercel/board/access'
 import { isProfileName } from '../upstream/contract/profiles.ts'
 import { badRequest } from '../upstream/server/errors.ts'
 
@@ -17,6 +17,25 @@ export type WireIdentity = {
   schedule?: { id: number; n: number }
   /** How the board's own code is writing, when it is: `engine` is board()'s own sync. */
   via?: string
+  /**
+   * The board's newest channel rename the grants that decided this access had, by its index in
+   * the board's log: the DO decides the access again where it has a newer one. Absent for an
+   * access no grant decided.
+   */
+  renamed?: number
+}
+
+/** Each access board() decided from the board's grants, by the newest rename those grants had. */
+const decided = new WeakMap<Access, number>()
+
+/**
+ * `access`, decided from grants that had the board's renames through `at` (`Trust.decided`): it
+ * carries `at` to the board's DO, and so does each narrowing of it.
+ */
+export function decidedAt(access: Access, at: number): Access {
+  const held: Access = { ...access, narrow: (scope) => decidedAt(access.narrow(scope), at) }
+  decided.set(held, at)
+  return held
 }
 
 /** The board's own code, through its handle: `board:client`, or `board:client:<profile>` with `as(profile)`. */
@@ -63,6 +82,7 @@ export function toWire(caller: Caller): WireIdentity {
   const { principal, author, actor } = identityOf(caller)
   const { access, ...rest } = principal
   const { schedule } = caller.origin
+  const renamed = decided.get(access)
   return {
     principal: { ...rest, can: access.summary() },
     author,
@@ -70,13 +90,20 @@ export function toWire(caller: Caller): WireIdentity {
     request: fromRequest(caller),
     ...(schedule && !fromRequest(caller) ? { schedule } : {}),
     ...(caller.origin.via?.kind ? { via: caller.origin.via.kind } : {}),
+    ...(renamed !== undefined ? { renamed } : {}),
   }
 }
 
-export function fromWire(wire: WireIdentity): Identity & { request: boolean; schedule?: { id: number; n: number }; via?: string } {
+/**
+ * The identity a wire carries, its access compiled again. With `guard`, an access grants decided
+ * answers by a channel's path only while the board has no newer rename than its grants had
+ * (upstream renames.ts `guarded`).
+ */
+export function fromWire(wire: WireIdentity, guard?: (access: Access, at: number) => Access): Identity & { request: boolean; schedule?: { id: number; n: number }; via?: string } {
   const { can, ...principal } = wire.principal
+  const compiled = compileAccess(can)
   return {
-    principal: { ...principal, access: compileAccess(can) },
+    principal: { ...principal, access: guard && wire.renamed !== undefined ? guard(compiled, wire.renamed) : compiled },
     author: wire.author,
     actor: wire.actor,
     request: wire.request,

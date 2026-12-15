@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/limits.md, Apache-2.0) at commit
-4d08fb55f675a09f2f3dde665459a7c698b513ba: `vercel board` is `bdx` here, and its limits are a bordeaux board's. -->
+9c24f6b2a49b30a40c6a8a4ed2c581fb6edd017c: `vercel board` is `bdx` here, and its limits are a bordeaux board's. -->
 
 # A board's limits
 

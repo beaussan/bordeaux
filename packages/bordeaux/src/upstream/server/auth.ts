@@ -76,6 +76,8 @@ export type TokenFacts = {
   issuer: 'vercel' | 'github' | 'oidc' | 'host'
   iss: string
   claims: Readonly<Record<string, string | number | boolean>>
+  /** What an `oidc` issuer's token was made out to, where that wasn't the board's URL: only a grant that names one of them lets it in. */
+  audiences?: string[]
 }
 
 export type IssuerConfig = {
@@ -150,7 +152,7 @@ export type GrantPrincipal =
   | { kind: 'user'; userId: string; email?: string }
   | { kind: 'project'; projectId: string; name?: string; environments: readonly string[]; teamId?: string }
   | { kind: 'github'; repository: string; repositoryId?: string; workflow?: string; branch?: string; event?: string }
-  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, string | readonly string[]>> }
+  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, string | readonly string[]>>; audience?: string }
   | { kind: 'all-users' }
   | { kind: 'all-projects'; environments: readonly string[] }
   | { kind: 'app'; clientId: string; name?: string }
@@ -292,7 +294,7 @@ export function checkPrincipal(input: PrincipalInput, trusted: readonly string[]
       }
     case 'oidc':
       checkIssuer(input.issuer, trusted)
-      return { kind: 'oidc', issuer: input.issuer, claims: checkClaims(input.issuer, input.claims, removal) }
+      return { kind: 'oidc', issuer: input.issuer, claims: checkClaims(input.issuer, input.claims, removal), ...(input.audience !== undefined ? { audience: input.audience } : {}) }
     case 'app':
       if (!APP_ID.test(input.app)) throw invalidGrant(`an app is its client ID, letters, numbers, and ._-, got ${input.app}`)
       return { kind: 'app', clientId: input.app }
@@ -331,8 +333,8 @@ export function checkCan(can: unknown): WrittenCan {
 }
 
 /**
- * Whether `removal` takes `principal` out of a grant: the same user, project, or issuer and
- * claims, whatever its environments; a repository's principals with the workflow, branch, and
+ * Whether `removal` takes `principal` out of a grant: the same user, project, or issuer, claims,
+ * and audience, whatever its environments; a repository's principals with the workflow, branch, and
  * event it names, any of them where it names none; a group or everyone by its kind.
  */
 export function removes(removal: GrantPrincipal, principal: GrantPrincipal): boolean {
@@ -353,7 +355,7 @@ export function removes(removal: GrantPrincipal, principal: GrantPrincipal): boo
     }
     case 'oidc': {
       const other = principal as typeof removal
-      return removal.issuer === other.issuer && JSON.stringify(removal.claims) === JSON.stringify(other.claims)
+      return removal.issuer === other.issuer && removal.audience === other.audience && JSON.stringify(removal.claims) === JSON.stringify(other.claims)
     }
     case 'app':
       return removal.clientId === (principal as typeof removal).clientId
@@ -411,7 +413,8 @@ export function callerFacts(principal: Known, facts: TokenFacts | null, team: st
         ...(every ? { every: true as const } : {}),
       },
     }
-  if (facts?.issuer === 'oidc') return { caller: { kind: 'oidc', issuer: facts.iss, claims, ...(every ? { every: true as const } : {}) } }
+  if (facts?.issuer === 'oidc')
+    return { caller: { kind: 'oidc', issuer: facts.iss, claims, ...(facts.audiences ? { audiences: facts.audiences } : {}), ...(every ? { every: true as const } : {}) } }
   return null
 }
 
@@ -441,6 +444,23 @@ export const grantIssuers = (grants: readonly Pick<StoredGrant, 'principals'>[])
   ...new Set(grants.flatMap((grant) => grant.principals.flatMap((principal) => (principal.kind === 'oidc' ? [principal.issuer] : [])))),
 ]
 
+/**
+ * The audiences grants name, by issuer: what a token of each may be made out to beside the board's
+ * URL. One issuer's are never another's, so a grant that names an audience opens it for its own
+ * issuer's tokens alone.
+ */
+export function grantAudiences(grants: readonly Pick<StoredGrant, 'principals'>[]): Map<string, string[]> {
+  const named = new Map<string, Set<string>>()
+  for (const grant of grants)
+    for (const principal of grant.principals) {
+      if (principal.kind !== 'oidc' || principal.audience === undefined) continue
+      const audiences = named.get(principal.issuer)
+      if (audiences) audiences.add(principal.audience)
+      else named.set(principal.issuer, new Set([principal.audience]))
+    }
+  return new Map([...named].map(([issuer, audiences]) => [issuer, [...audiences]]))
+}
+
 /** What decided part of a principal's access: a grant the board keeps. */
 export type Source = GrantSource<StoredGrant>
 
@@ -467,6 +487,8 @@ export function createAuthority(options: {
   project: () => Promise<{ id: string | null; teamId: string | null }>
   /** The grants the board keeps, as they are now. Null where it keeps none: there, people may do everything. */
   grants?: (() => Promise<readonly StoredGrant[]>) | null
+  /** `Trust`'s `decided`: the access to hand on for one decided from grants `grants` answered. */
+  decided?: ((access: Access, grants: readonly StoredGrant[]) => Access) | null
 }) {
   /** What `grantAccess` decides `principal` from: the grants of `snapshot`, when given, or as they are now. Null facts for one no grant names. */
   async function factsFor(principal: Known, facts: TokenFacts | null, team: string | null, snapshot?: readonly StoredGrant[], every = false): Promise<{ grants: readonly StoredGrant[]; facts: GrantFacts<StoredGrant> | null }> {
@@ -494,7 +516,11 @@ export function createAuthority(options: {
     if (found && admits(found)) return { facts: found }
     // An issuer a grant names is trusted: its token just isn't one the grant lets in.
     if (facts.issuer === 'oidc' && !grantIssuers(grants).includes(facts.iss)) throw unauthorized(`untrusted issuer: ${facts.iss}`)
-    if (facts.issuer === 'oidc') throw forbidden("this token can't use this board: no grant lets in its claims")
+    // So is an audience one names: a token verified for one that none names any longer is no token for this board.
+    const named = facts.issuer === 'oidc' && facts.audiences ? new Set(grantAudiences(grants).get(facts.iss)) : null
+    if (named && !facts.audiences?.some((audience) => named.has(audience)))
+      throw unauthorized(`token from ${facts.iss} is made out to neither this board nor an audience its grants name`)
+    if (facts.issuer === 'oidc') throw forbidden(`this token can't use this board: no grant lets in its claims${facts.audiences ? ' and audience' : ''}`)
     if (facts.issuer === 'github') {
       const repository = String(claims.repository ?? '')
       throw notGranted(repository || 'its repository', `--github ${repository || '<OWNER/REPO>'}`)
@@ -544,7 +570,7 @@ export function createAuthority(options: {
     if ('fixed' in resolved) return scope === undefined ? resolved.fixed : resolved.fixed.narrow(scope)
     const decided = grantAccess({ ...resolved.facts, ...(scope !== undefined ? { can: scope } : {}) })
     if (!decided) throw forbidden("this token can't use this board")
-    return decided.caller
+    return options.decided ? options.decided(decided.caller, resolved.facts.grants) : decided.caller
   }
 
   /** What `grant` says, or null once it's nothing. */
@@ -596,6 +622,8 @@ export type AuthenticateContext = {
   project(): Promise<{ id: string | null; teamId: string | null }>
   /** OIDC issuers past Vercel's and GitHub's whose tokens may be trusted: the ones grants name. */
   issuers: readonly string[]
+  /** The audiences grants name for each of those issuers: what its tokens may be made out to beside the board's URL. */
+  audiences?: ReadonlyMap<string, readonly string[]>
 }
 
 /** What a verifier gets: what the request said, and what the board knows that verifying it needs. */

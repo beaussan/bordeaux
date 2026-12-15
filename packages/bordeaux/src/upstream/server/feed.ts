@@ -6,8 +6,7 @@ import type { BoardEvent } from '../contract/events.ts'
 import type { Link } from '../contract/external.ts'
 import { FULL_ACCESS, type Access } from './access.ts'
 import { hasCriteria } from './watch-spec.ts'
-import { channelsReducer } from '../contract/reducers.ts'
-import { assignedBy, foldActors, foldMessages, iso, needsBy, type Actor, type ActorsState, type Message, type MessagesState, type Task } from '../contract/folds.ts'
+import { assignedBy, foldActors, foldMessages, iso, needsBy, type Actor, type ActorsState, type ChannelsState, type Message, type MessagesState, type Task } from '../contract/folds.ts'
 import { blocksIn } from '../contract/blocks.ts'
 import { authorView, type Author } from '../contract/schemas.ts'
 import { actorParts, leads, nameOrUnder, underPrefix, type Via } from '../contract/profiles.ts'
@@ -370,7 +369,11 @@ export function eventView(event: BoardEvent, after: Message | undefined, actors:
     cursor: ref(event.index),
     type: event.type,
     createdAt: iso(event.createdAt),
-    payload: payloadView(event.payload as Record<string, unknown>, links ? readableLinks(links, reader) : undefined),
+    payload: payloadView(
+      // A post's payload names its channel by the path it has now, as its message does.
+      event.type === 'message.posted' && after ? { ...event.payload, channel: after.channel } : (event.payload as Record<string, unknown>),
+      links ? readableLinks(links, reader) : undefined,
+    ),
     ...(after ? { message: view(after, actors, reader) } : {}),
     ...(actor ? { actor: { id: actor.id, ...actorView(actors, actor.id)! } } : {}),
   } as BoardEventView
@@ -402,7 +405,12 @@ export type FeedItem = { index: number; view: BoardEventView | null }
  *
  * It's the one choke point for `/events` (tail, wait, and poll): an event about
  * a message shows only where `access` reads its channel, and one about no
- * message (who's who, a thread's sync) only to a reader of every channel.
+ * message (who's who, a thread's sync) only to a reader of every channel. A
+ * rename shows to a reader of both of its paths.
+ *
+ * A message's channel is the one it's in now, which the tables say: a rename
+ * changes no message, so an event from before one names a path its channel no
+ * longer has, and what `access` reads is decided by the path it has.
  */
 export class FeedProjection {
   private readonly messages: MessagesState = { byId: {}, replies: {} }
@@ -415,8 +423,13 @@ export class FeedProjection {
   private readonly access: Access
   /** Where each board message a view links to lives, for a reader that can't read every channel. */
   private readonly linked = new Map<number, string | undefined>()
+  /** Where each message the backlog's events touch is now, as the tables said when it was loaded. */
+  private readonly now = new Map<number, string>()
+  /** Whether a channel was ever renamed: only then can a post's event name a path its channel no longer has. */
+  private renamed: boolean
 
-  constructor(options: FeedOptions) {
+  constructor(options: FeedOptions, renamed = false) {
+    this.renamed = renamed
     this.reads = options.reads
     this.actors = options.actors
     this.access = options.access
@@ -428,11 +441,15 @@ export class FeedProjection {
   /** Loads what `events` touch, all as of `index`, in two queries rather than two per event. */
   async preload(events: readonly BoardEvent[], index: number): Promise<void> {
     const ids = new Set<number>()
+    const posted: number[] = []
     for (const event of events) {
       const id = concernedMessageId(event)
       if (id === null) continue
       if (event.type !== 'message.posted') ids.add(id)
-      else if (event.payload.re !== null) ids.add(event.payload.re)
+      else {
+        posted.push(id)
+        if (event.payload.re !== null) ids.add(event.payload.re)
+      }
     }
     const load = async (wanted: number[]) => {
       if (wanted.length === 0) return
@@ -446,13 +463,36 @@ export class FeedProjection {
     await load([...ids].filter((id) => !this.loaded.has(id) && id <= index))
     const roots = Object.values(this.messages.byId).flatMap((message) => (message.re === null ? [] : [message.re]))
     await load([...new Set(roots)].filter((id) => !this.loaded.has(id)))
+    // A post's event names the path its channel had then: where it is now, the tables say.
+    const last = events.at(-1)
+    if (this.renamed && last && posted.length > 0) for (const [id, channel] of await this.reads.channelsOf(posted, last.index)) this.now.set(id, channel)
+  }
+
+  /** After a rename, where each message held is now: the fold moved those under its old path, and the tables say for all. */
+  private async moved(index: number, signal?: AbortSignal): Promise<void> {
+    const ids = [...new Set([...Object.keys(this.messages.byId).map(Number), ...this.now.keys(), ...this.linked.keys()])]
+    for (const [id, channel] of await this.reads.channelsOf(ids, index, signal)) {
+      const held = this.messages.byId[id]
+      if (held) held.channel = channel
+      if (this.now.has(id)) this.now.set(id, channel)
+      if (this.linked.has(id)) this.linked.set(id, channel)
+    }
   }
 
   async step(event: BoardEvent, signal?: AbortSignal): Promise<FeedItem> {
     await loadInto(this.reads, this.messages, this.loaded, event, signal)
     const { id, before, after } = foldEvent(this.messages, this.actors, event)
+    if (event.type === 'channel.renamed') {
+      this.renamed = true
+      // An access decided before it answers nothing from here on: the feed is read again with the reader's access as it is now.
+      this.reads.renames.saw(event.index)
+      await this.moved(event.index, signal)
+    }
+    const where = id === null ? undefined : this.now.get(id)
+    if (where !== undefined) for (const held of [before, after]) if (held) held.channel = where
     const message = after ?? before
-    const readable = id === null ? this.access.readsAll : message !== undefined && this.access.readable(message.channel)
+    const renamed = event.type === 'channel.renamed' && this.access.readable(event.payload.from) && this.access.readable(event.payload.to)
+    const readable = id === null ? this.access.readsAll || renamed : message !== undefined && this.access.readable(message.channel)
     const hidden = HIDDEN.has(event.type) && !this.all
     const visible = readable && !hidden && (this.criteria ? this.match(before) || this.match(after) : id !== null || this.all)
     if (!visible) return { index: event.index, view: null }
@@ -464,7 +504,7 @@ export class FeedProjection {
     return { index: event.index, view: eventView(event, after, this.actors, reader) }
   }
 
-  /** Where the messages `links` point to live; a message never moves, so any version says. */
+  /** Where the messages `links` point to live: each version says where its message is now. */
   private async loadLinked(links: readonly Link[], index: number, signal?: AbortSignal): Promise<void> {
     if (this.access.readsAll) return
     const wanted = [...new Set(linkedIds(links))].filter((id) => !this.messages.byId[id] && !this.linked.has(id))
@@ -508,11 +548,14 @@ export type FeedOptions = {
   access: Access
 }
 
-/** Where a feed starts: `after`, or the head when it's omitted or past it. */
-async function start(options: FeedOptions): Promise<number> {
-  const { index: head } = await options.session.state(channelsReducer)
-  return options.after === undefined || options.after >= head ? head : options.after
+/** Where a feed starts: `after`, or the head when it's omitted or past it. And whether a channel was ever renamed. */
+async function start(options: FeedOptions): Promise<{ index: number; renamed: boolean }> {
+  const { index: head, state } = await options.reads.channels()
+  return { index: options.after === undefined || options.after >= head ? head : options.after, renamed: wasRenamed(state) }
 }
+
+/** Whether any channel of the board was renamed. */
+export const wasRenamed = (channels: ChannelsState) => Object.keys(channels.moved).length > 0
 
 const PAGE = 200
 /** How far back a read of the feed's newest events looks: this many pages of the log. */
@@ -524,13 +567,14 @@ const LAST_PAGES = 10
  * most, so a filter that matches little on a busy board can answer fewer.
  */
 export async function lastFeed(options: FeedOptions, last: number, signal: AbortSignal): Promise<{ events: BoardEventView[]; cursor: number }> {
-  const { index: head } = await options.session.state(channelsReducer)
+  const { index: head, state } = await options.reads.channels()
+  const renamed = wasRenamed(state)
   let events: BoardEventView[] = []
   for (let to = head, pages = 0; to >= 1 && events.length < last && pages < LAST_PAGES; pages++) {
     const from = Math.max(1, to - PAGE + 1)
     const stretch = (await options.session.history({ gte: from, lte: to })) as BoardEvent[]
     // Each stretch is read as a feed that starts right before it would be.
-    const feed = new FeedProjection(options)
+    const feed = new FeedProjection(options, renamed)
     await feed.preload(stretch, from - 1)
     const found: BoardEventView[] = []
     for (const event of stretch) {
@@ -589,8 +633,8 @@ export async function pollFeed(
   waitMs: number,
   signal: AbortSignal,
 ): Promise<{ events: BoardEventView[]; cursor: number }> {
-  const index = await start(options)
-  const feed = new FeedProjection(options)
+  const { index, renamed } = await start(options)
+  const feed = new FeedProjection(options, renamed)
   const events: BoardEventView[] = []
   let cursor = index
   const backlog = (await options.session.history({ gte: index + 1, lte: index + PAGE })) as BoardEvent[]

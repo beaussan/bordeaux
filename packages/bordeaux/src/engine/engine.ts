@@ -9,7 +9,7 @@ import { HttpError, type Identity, type MessageView, type Protocol, type Schedul
 import type { Access, Permission } from '@vercel/board/access'
 import { derivedId, isKeyIdOf } from '../upstream/client/ids.ts'
 import { ALONG_MAX, BOARD_SESSION, type BoardEvent } from '../upstream/contract/events.ts'
-import { foldMessages, type ActorsState, type Channel, type Message, type MessagesState } from '../upstream/contract/folds.ts'
+import { foldMessages, type ActorsState, type Channel, type ChannelsState, type Message, type MessagesState } from '../upstream/contract/folds.ts'
 import { extractMentions, isEmail, replaceMentions } from '../upstream/contract/mentions.ts'
 import { own } from '../upstream/contract/own.ts'
 import { isOrUnder, nameOrUnder, platformProfile } from '../upstream/contract/profiles.ts'
@@ -18,16 +18,19 @@ import { actorSeen, avatarAbove, ownedActor } from '../upstream/server/actors.ts
 import { actorDirectory, actorsPage, type ActorDirectory } from '../upstream/server/actors-page.ts'
 import { wroteAs } from '../upstream/server/auth.ts'
 import { badRequest, duplicateId, forbidden, notFound, textTooLong } from '../upstream/server/errors.ts'
-import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, type Reader } from '../upstream/server/feed.ts'
+import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, wasRenamed, type Reader } from '../upstream/server/feed.ts'
 import type { BoardSession } from '../upstream/server/a2.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
+import { createRenames, StaleAccess } from '../upstream/server/renames.ts'
+import { routes } from '../upstream/api/routes.ts'
+import { fromWire, type WireIdentity } from './identity.ts'
 import { sqlTables } from '../upstream/store/sql.ts'
 import type { MessageFilter, MessageTables, ThreadPosition } from '../upstream/store/types.ts'
 import { createTables, doDb } from './db.ts'
 import { createLogTables, DuplicateEventError, Log, registerSession, registerSessions, type NewEvent } from './log.ts'
 import { createInbox } from './inbox.ts'
 import { READER_PREFIXES, readerEvents, readerSession, readerStore } from './readers.ts'
-import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, type AccessState } from './access.ts'
+import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, underPaths, type AccessState, type RenameLines } from './access.ts'
 import { attachmentNotFound, createFileTables, Files } from './files.ts'
 import { createdBy, emptySchedules, foldSchedules, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
 import { emptySchemas, findSchema, foldSchemas, listSchemas, registering, schemaEvents, schemaView, SCHEMAS_SESSION, type SchemasState } from './schemas.ts'
@@ -66,7 +69,7 @@ import { typingCursor, typingIn, typingState } from '../upstream/server/typing.t
 import type { SyncEntrySpec } from '../upstream/server/watchers-hash.ts'
 import { pullInbox } from './watchers.ts'
 import { ADMIN_SESSION, about, adminEvents, CONTENT_EVENTS, scrubbed, type Redacted, type Redaction } from './redact.ts'
-import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, leaseAll, matchesFor, nextDue, OWN, pull, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
+import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, headMessages, leaseAll, matchesFor, nextDue, OWN, pull, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
 import { compileWatcher } from '../upstream/server/watch-spec.ts'
 import { RemoteWatcherId } from '../upstream/contract/schemas.ts'
 import { TASK_BATCH_MAX } from '../upstream/contract/schemas.ts'
@@ -143,8 +146,8 @@ function olderAt(value: string): ThreadPosition {
   return { at: Number(match[1]), id: Number(match[2]) }
 }
 
-/** The message a ref names, as its log index, or a 404. */
-function messageAt(value: string): number {
+/** The message a ref that's a message's ID names, as its log index, or a 404 for one that isn't one (upstream a2.ts `messageIndex`). */
+function messageIndex(value: string): number {
   const index = indexOf(value)
   if (index === null || index === 0) throw notFound(`message not found: #${value}`, 'message_not_found')
   return index
@@ -271,6 +274,11 @@ export class BoardEngine {
   private views: Views
   readonly tables: MessageTables
   private lock: Promise<unknown> = Promise.resolve()
+  /**
+   * What this board knows of its channels' renames, so an access decided before one is decided
+   * again (upstream renames.ts). The DO is the log's only writer, so it has seen every rename.
+   */
+  private readonly renames = createRenames()
   /** The grants, folded from session `access`, kept beside the log in `bx_state`. */
   private access: AccessState
   /** The schema registry, folded from session `schemas`, the same way. */
@@ -315,9 +323,10 @@ export class BoardEngine {
     createTables(storage)
     this.log = new Log(storage)
     this.views = new Views(storage)
+    this.renames.saw(this.views.channels.renamed)
     this.tables = sqlTables(doDb(storage))
     storage.sql.exec('create table if not exists bx_state (key text primary key, data text not null)')
-    this.access = this.loadState('access', startingAccess)
+    this.access = this.loadAccess()
     this.schemaState = this.loadState('schemas', emptySchemas)
     this.scheduleState = this.loadState('schedules', emptySchedules)
     this.registry = this.loadState('registry', () => ({ byOwner: {} }) as RegistryState)
@@ -339,6 +348,7 @@ export class BoardEngine {
         position: () => this.tables.position(),
         roots: (filter, page) => this.tables.roots(filter, page),
         reader: (access, messages) => this.reads.reader(access, messages),
+        channels: () => this.reads.channels(),
       },
       exclusive: (write) => this.exclusive(write),
       append: (events) => this.append(events),
@@ -361,10 +371,18 @@ export class BoardEngine {
         // A filter that reads no channel reads nothing (upstream reads.ts `messages`).
         messages: async (filter, page) => (filter.channels?.length === 0 ? { messages: [], position: await this.tables.position() } : this.tables.messages(filter, page)),
         reader: (access, messages) => this.reads.reader(access, messages),
+        channels: () => this.reads.channels(),
       },
       accessNow: (principal) => policy().accessNow(principal),
       actorAccess: (principal) => policy().actorAccess(principal),
     })
+  }
+
+  /** The grants' fold, as `bx_state` keeps it: one kept before 0.83 has no `renamed`, since no channel was. */
+  private loadAccess(): AccessState {
+    const state = this.loadState('access', startingAccess)
+    state.renamed ??= 0
+    return state
   }
 
   /** A side session's fold, as `bx_state` keeps it, or where it starts. */
@@ -375,10 +393,13 @@ export class BoardEngine {
 
   /** Appends to a side session and writes its fold beside the log, in one transaction. */
   private appendSide<T>(session: string, events: readonly NewEvent[], state: T, fold: (state: T, event: BoardEvent) => void) {
-    return this.log.append(session, events, (landed) => {
+    const rows = this.log.append(session, events, (landed) => {
       for (const row of landed) fold(state, row)
       this.storage.sql.exec('insert into bx_state (key, data) values (?, ?) on conflict (key) do update set data = excluded.data', session, JSON.stringify(state))
     })
+    // From here the write stands: a rename seen under it has it answered as it is, never run again.
+    if (rows.length > 0) this.renames.landed()
+    return rows
   }
 
   /** The grants as they are, and the access session's head, which a grant write is conditioned on. */
@@ -397,7 +418,7 @@ export class BoardEngine {
         const rows = this.appendSide(ACCESS_SESSION, events, this.access, (state, row) => foldAccess(state, row as never))
         return { indexes: rows.map((row) => row.index) }
       } catch (error) {
-        this.access = this.loadState('access', startingAccess)
+        this.access = this.loadAccess()
         throw error
       }
     })
@@ -421,17 +442,23 @@ export class BoardEngine {
   }
 
   /** Appends to the board's session, folding who's who and the channels in the same transaction, then applies the tables. */
-  private async append(events: readonly NewEvent[]): Promise<BoardEvent[]> {
+  private async append(events: readonly NewEvent[], alongside?: (rows: BoardEvent[]) => void): Promise<BoardEvent[]> {
     // Matching starts at the first write it could see: the head before this one, once.
     this.storage.sql.exec("insert into bx_state (key, data) values ('watch-position', ?) on conflict (key) do nothing", String(this.log.head()))
     let rows: BoardEvent[]
     try {
-      rows = this.log.append(BOARD_SESSION, events, (landed) => this.views.fold(landed))
+      rows = this.log.append(BOARD_SESSION, events, (landed) => {
+        this.views.fold(landed)
+        alongside?.(landed)
+      })
     } catch (error) {
       // The transaction rolled back: so do the folds it made in memory.
       this.views = new Views(this.storage)
       throw error
     }
+    // From here the write stands: a rename seen under it has it answered as it is, never run again.
+    if (rows.length > 0) this.renames.landed()
+    this.renames.saw(this.views.channels.renamed)
     for (const row of rows) if (!(await this.tables.applyNext(row))) await this.catchUp()
     // Registered watchers, and the board's own, match it before the write answers. With none, the
     // position moves with the log: a watcher added later starts from then, not from the board's start.
@@ -451,6 +478,19 @@ export class BoardEngine {
   armDeliveries() {
     const next = this.subscriptions.nextDue()
     if (next !== null) this.arm(`deliver-${next}`, next, { kind: 'deliver', payload: {} })
+  }
+
+  /**
+   * The message a ref in a request names, as its log index, or a 404 for one that names nothing
+   * here: a message's ID, or a thread's key (a message's `thread`), which names the thread's root
+   * (upstream a2.ts `messageAt`).
+   */
+  private async messageAt(value: string): Promise<number> {
+    const index = indexOf(value)
+    if (index !== null && index !== 0) return index
+    const root = index === null ? await this.tables.byEventId(value) : null
+    if (root && root.re === null) return root.id
+    throw notFound(`message not found: #${value}`, 'message_not_found')
   }
 
   /** The root of the thread `value` names, by any message ID in it or its thread key: null for none. */
@@ -632,7 +672,7 @@ export class BoardEngine {
    * the redaction in session `admin`. Its files' bytes go after, unless another message uses one.
    */
   async redact(by: Author, value: string, reason: string): Promise<Redacted> {
-    const id = messageAt(value)
+    const id = await this.messageAt(value)
     const message = await this.found(id)
     // A delete first, as anyone's: feeds and watchers see it go, and sync deletes the board's copies.
     await this.delete({ author: by } as Caller, { id: value }, { trusted: true, asAuthor: false })
@@ -816,6 +856,55 @@ export class BoardEngine {
   private readonly reads: BoardReads = {
     messagesAt: (ids, index) => this.tables.messagesAt(ids, index),
     reader: (access, messages) => this.readerOf(access, [...messages].flatMap((message) => linkedIds(message.links))),
+    // The tables apply each event as it lands, so they're past any index a feed asks about.
+    channels: async () => ({ state: this.views.channels, index: this.log.head() }),
+    channelsOf: (ids) => this.tables.channelsOf(ids),
+    renames: this.renames,
+  }
+
+  /**
+   * The channel each of `ids` is in now, for what kept a message's channel from an earlier time (a
+   * schedule, a queued match, who's typing) and answers for it later (upstream reads.ts
+   * `channelsNow`). Empty on a board that never renamed a channel: nothing is read for it.
+   */
+  private async channelsNow(ids: readonly number[]): Promise<Map<number, string>> {
+    if (ids.length === 0 || !wasRenamed(this.views.channels)) return new Map()
+    return this.tables.channelsOf(ids)
+  }
+
+  /**
+   * Runs a request's `call` with an access that's of one moment with the board's channels
+   * (upstream a2.ts `agreed`, on upstream's renames.ts). The Worker decided the access from the
+   * grants as they were, and says which rename they had (`wire.renamed`): where the board has a
+   * newer one, the call runs again with what its caller may do now, as board()'s policy says. A
+   * read runs again too when it asked about a channel before a rename it then read past. A write
+   * runs again only while it has written nothing; once it has, it's answered as it stands. `again`
+   * is true for each run after the first: one that waits answers at once then.
+   */
+  async agreed<T>(method: string, wire: WireIdentity, call: (caller: ReturnType<typeof fromWire>, again: boolean) => Promise<T>): Promise<T> {
+    const reading = (routes as Record<string, { method: string }>)[method]?.method === 'GET'
+    const caller = fromWire(wire, (access, at) => this.renames.guarded(access, at))
+    // An access no grant decided (the board's own code, or a board that keeps none) is held to no rename.
+    if (wire.renamed === undefined) return reading ? call(caller, false) : this.renames.apart(() => call(caller, false))
+    const as = (access: Access) => ({ ...caller, principal: { ...caller.principal, access } })
+    for (let access = caller.principal.access, tries = 1; ; tries++) {
+      try {
+        const answered = await (reading ? call(as(access), tries > 1) : this.renames.writing(access, (holding) => call(as(holding), tries > 1)))
+        // A read that asked about a channel before the rename it then read past is read again too.
+        if (!reading || !this.renames.stale(access)) return answered
+      } catch (error) {
+        if (!(error instanceof StaleAccess)) throw error
+      }
+      if (tries === 10) throw new HttpError(503, 'unavailable', 'the board kept renaming channels while it answered: try again')
+      const binding = this.binding()
+      if (!binding) throw new HttpError(503, 'unavailable', "the board can't decide this token's access again here: try again")
+      // What the caller may do now, by grants no older than the newest rename: a 403 once it's nothing.
+      const at = this.access.renamed
+      const { access: _, ...principal } = caller.principal
+      const now = await binding.accessNow(principal as Parameters<BoardBinding['accessNow']>[0])
+      if (!now) throw forbidden("this token can't use this board")
+      access = this.renames.guarded(now, at)
+    }
   }
 
   /** The feed's view of the log (upstream's A2 session, as src/upstream/server/a2.ts shapes it). */
@@ -828,7 +917,7 @@ export class BoardEngine {
   /** `filter`, narrowed to the channels `access` reads among those the board has, and the index that reflects. */
   private readable(filter: MessageFilter, access: Access): { filter: MessageFilter; through: number } {
     if (access.readsAll) return { filter, through: Number.POSITIVE_INFINITY }
-    return { filter: readableFilter(filter, Object.keys(this.views.channels), access), through: this.log.head() }
+    return { filter: readableFilter(filter, Object.keys(this.views.channels.byPath), access), through: this.log.head() }
   }
 
   /** Who wrote, was mentioned by actor ID, or reacted in the channels `access` reads (upstream a2.ts `actorsIn`). */
@@ -899,7 +988,7 @@ export class BoardEngine {
 
   async channels(caller: Caller, { prefix, after, limit = CHANNELS_LIMIT_DEFAULT }: In<'channels'>): Promise<Out<'channels'>> {
     const { access } = caller.principal
-    const listed = Object.values(this.views.channels)
+    const listed = Object.values(this.views.channels.byPath)
       .filter((channel) => access.readable(channel.path) && (prefix === undefined || channel.path.startsWith(prefix)) && (after === undefined || channel.path > after))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     const channels = listed.slice(0, limit)
@@ -912,11 +1001,62 @@ export class BoardEngine {
     authorize(access, 'read', path)
     authorize(access, 'post', path)
     return this.exclusive(async () => {
-      const found = own(this.views.channels, path)
+      // Asked again now that the board looked: a channel renamed to this path since the grants were
+      // read is said nothing of, and none is made under it, by grants from before.
+      authorize(access, 'read', path)
+      authorize(access, 'post', path)
+      const found = own(this.views.channels.byPath, path)
       if (found) return { channel: found, created: false }
       const seen = seenFor(caller, this.views.actors)
       await this.append([...(seen ? [seen] : []), { type: 'channel.created', payload: { channel: path, by: caller.author } }])
       return { channel: { path, lastIndex: 0, messages: 0, threads: 0 } satisfies Channel, created: true }
+    })
+  }
+
+  /** The board's channels' paths, and the grants with the access session's head: what the Worker judges a rename on. */
+  renameState(): { paths: string[]; access: { state: AccessState; index: number } } {
+    return { paths: Object.keys(this.views.channels.byPath), access: this.accessState() }
+  }
+
+  /**
+   * A channel under another path, with everything in it (upstream writes.ts `writeRename`). The
+   * Worker judged the grants' half (`lines`) on the grants at the access session's head
+   * `lines.ifIndex` and the channels as `lines.under` says; both go in one transaction with the
+   * rename, or `moved` when either changed since, for the Worker to look again. The access
+   * session's `channel.renamed` says where in the board's log the rename is, also when no line
+   * changes: every read of the grants then says which renames they have.
+   */
+  renameChannel(caller: Caller, { from, to, lines }: In<'renameChannel'> & { lines?: RenameLines }): Promise<Out<'renameChannel'> | { moved: true }> {
+    const { access } = caller.principal
+    authorize(access, 'manage', from)
+    authorize(access, 'manage', to)
+    if (from === to) throw badRequest(`${from} is already its path`)
+    // A rename moves grants' lines: only the Worker, which judged them, asks for one.
+    if (!lines) throw new Error('a rename needs its grants\' lines, which the Worker judges')
+    return this.exclusive(async () => {
+      // Asked again now that the board looked: whether a channel is at either path, one another
+      // rename just put there too, is said only by grants that are no older than it.
+      authorize(access, 'manage', from)
+      authorize(access, 'manage', to)
+      const { byPath } = this.views.channels
+      const found = own(byPath, from)
+      if (!found) throw notFound(`no channel ${from}`, 'channel_not_found')
+      if (own(byPath, to)) throw new HttpError(409, 'channel_exists', `${to} is a channel already`)
+      const under = underPaths(Object.keys(byPath), from, to)
+      if (this.log.head(ACCESS_SESSION) !== lines.ifIndex || under.from !== lines.under.from || under.to !== lines.under.to) return { moved: true as const }
+      const channel = { ...found, path: to }
+      const seen = seenFor(caller, this.views.actors)
+      const events: NewEvent[] = [...(seen ? [seen] : []), { type: 'channel.renamed', payload: { from, to, by: caller.author } }]
+      try {
+        await this.append(events, (rows) => {
+          // The grants' lines and the rename are one write: the channel is never at a path without its lines.
+          this.appendSide(ACCESS_SESSION, [...lines.events, { type: 'channel.renamed', payload: { index: rows.at(-1)!.index, by: caller.actor.id } }], this.access, (state, row) => foldAccess(state, row as never))
+        })
+      } catch (error) {
+        this.access = this.loadAccess()
+        throw error
+      }
+      return { channel }
     })
   }
 
@@ -996,13 +1136,14 @@ export class BoardEngine {
 
   async message(caller: Caller, { id, after, limit }: In<'message'>): Promise<Out<'message'>> {
     const { access } = caller.principal
-    const at = messageAt(id)
+    const at = await this.messageAt(id)
     const message = await this.tables.message(at)
     if (!message || !access.readable(message.channel)) throw notFound(`message not found: #${at}`, 'message_not_found')
     const cursor = await this.tables.position()
     const messages = await this.tables.thread(message.re ?? message.id)
     const [root, ...all] = messages
-    const from = after === undefined ? 0 : messages.findIndex((each) => each.id === messageAt(after))
+    const afterAt = after === undefined ? undefined : await this.messageAt(after)
+    const from = afterAt === undefined ? 0 : messages.findIndex((each) => each.id === afterAt)
     if (from === -1) throw new HttpError(400, 'invalid_request', `after: ${after} isn't a message of this thread`)
     const rest = all.slice(from)
     const replies = limit === undefined ? rest : after === undefined ? rest.slice(-limit) : rest.slice(0, limit)
@@ -1012,7 +1153,7 @@ export class BoardEngine {
       replies: replies.map((reply) => view(reply, this.views.actors, reader)),
       cursor: ref(cursor),
       // The pending schedules that reply in this thread.
-      schedules: this.listSchedules({ root: root!.id }),
+      schedules: await this.listSchedules({ root: root!.id }),
     }
   }
 
@@ -1036,7 +1177,7 @@ export class BoardEngine {
     const { access } = principal
     if (parsed.text.length > MESSAGE_TEXT_MAX) throw textTooLong()
     if ((parsed.attachments?.length ?? 0) > ATTACHMENTS_PER_MESSAGE_MAX) throw badRequest(`attachments: a message carries at most ${ATTACHMENTS_PER_MESSAGE_MAX}`)
-    const re = parsed.re === undefined ? undefined : messageAt(parsed.re)
+    const re = parsed.re === undefined ? undefined : await this.messageAt(parsed.re)
     const labeled = Object.keys(parsed.labels ?? {}).length > 0
 
     // authorizePost: a root lands where it says; a reply in its root's channel, which it must read.
@@ -1140,7 +1281,7 @@ export class BoardEngine {
 
   async edit(caller: Caller, { id, text, revision }: In<'edit'>, opts: ImportOpts = {}): Promise<Out<'edit'>> {
     if (text.length > MESSAGE_TEXT_MAX) throw textTooLong()
-    const at = messageAt(id)
+    const at = await this.messageAt(id)
     return this.exclusive(async () => {
       const message = opts.trusted ? await this.found(at) : await this.authorizeOwn(caller, at, 'edit')
       if (opts.asAuthor !== false && !authored(message, caller)) throw forbidden('only the author can edit a message')
@@ -1162,7 +1303,7 @@ export class BoardEngine {
   }
 
   async delete(caller: Caller, { id, revision }: In<'delete'>, opts: ImportOpts = {}): Promise<Out<'delete'>> {
-    const at = messageAt(id)
+    const at = await this.messageAt(id)
     return this.exclusive(async () => {
       const message = opts.trusted ? await this.found(at) : await this.authorizeOwn(caller, at, 'delete')
       if (opts.asAuthor !== false && !authored(message, caller)) throw forbidden('only the author can delete a message')
@@ -1186,7 +1327,7 @@ export class BoardEngine {
   }
 
   async react(caller: Caller, { id, emoji, remove }: In<'react'>, opts: ImportOpts = {}): Promise<Out<'react'>> {
-    const at = messageAt(id)
+    const at = await this.messageAt(id)
     return this.exclusive(async () => {
       const message = opts.trusted ? await this.found(at) : await this.authorizeMessage(caller.principal.access, 'react', at)
       if (message.deleted) throw badRequest('message was deleted', 'message_deleted')
@@ -1200,7 +1341,7 @@ export class BoardEngine {
   }
 
   async label(caller: Caller, { id, set, unset, if: expected }: In<'label'>, opts: ImportOpts = {}): Promise<Out<'label'>> {
-    const at = messageAt(id)
+    const at = await this.messageAt(id)
     return this.exclusive(async () => {
       const message = opts.trusted ? await this.found(at) : await this.authorizeMessage(caller.principal.access, 'label', at)
       if (message.deleted) throw badRequest('message was deleted', 'message_deleted')
@@ -1223,12 +1364,25 @@ export class BoardEngine {
   // --- Schedules (upstream a2.ts schedule, schedules, cancelSchedule, and schedules.ts) ---
 
   /** The schedules `visible` lets the caller see, as a query narrows them (upstream schedules.ts `list`). */
-  private listSchedules(query: { all?: boolean; root?: number; channel?: string; by?: string }, visible: (schedule: Schedule) => boolean = () => true): ScheduleView[] {
+  /**
+   * Each schedule with the channel it is in now (upstream schedules.ts `placed`). One that replies
+   * is where its thread is, and a rename moves a thread: who sees it and who cancels it is asked of
+   * that path, not of the one it was made under. One that starts threads names a path, and keeps it.
+   */
+  private async placed(schedules: Schedule[]): Promise<Schedule[]> {
+    const now = await this.channelsNow(schedules.flatMap((schedule) => schedule.re ?? []))
+    if (now.size === 0) return schedules
+    return schedules.map((schedule) => (schedule.re === null ? schedule : { ...schedule, channel: now.get(schedule.re) ?? schedule.channel }))
+  }
+
+  /** `visible`: which schedules the caller may see, each with the channel it is in now. */
+  private async listSchedules(query: { all?: boolean; root?: number; channel?: string; by?: string }, visible: (schedule: Schedule) => boolean = () => true): Promise<ScheduleView[]> {
     const made = query.by === undefined ? null : nameOrUnder(query.by)
-    return Object.values(this.scheduleState.byId)
-      .filter(visible)
+    const asked = Object.values(this.scheduleState.byId)
       .filter((s) => (query.all ? true : s.next !== null))
       .filter((s) => (query.root === undefined ? true : s.re === query.root))
+    return (await this.placed(asked))
+      .filter(visible)
       .filter((s) => (query.channel === undefined ? true : s.channel === query.channel))
       .filter((s) => made === null || madeBy(made, s.as.actor))
       .sort((a, b) => a.id - b.id)
@@ -1291,7 +1445,7 @@ export class BoardEngine {
   async schedule(caller: Caller, parsed: In<'schedule'>): Promise<Out<'schedule'>> {
     if (parsed.text.length > MESSAGE_TEXT_MAX) throw textTooLong()
     const { principal } = caller
-    const re = parsed.re === undefined ? undefined : messageAt(parsed.re)
+    const re = parsed.re === undefined ? undefined : await this.messageAt(parsed.re)
     // Checked now, where the caller sees it, and again at every send (upstream authorizePost).
     let channel = parsed.channel
     let root: number | null = null
@@ -1333,12 +1487,12 @@ export class BoardEngine {
     const { principal, actor } = caller
     let root: number | undefined
     if (query.re !== undefined) {
-      const at = messageAt(query.re)
+      const at = await this.messageAt(query.re)
       root = (await this.authorizeMessage(principal.access, 'read', at)).re ?? at
     }
     const visible = (schedule: Schedule) => principal.access.readable(schedule.channel) || createdBy(schedule, caller)
     const by = query.by === 'me' ? actor.id : query.by
-    const listed = this.listSchedules({ ...query, ...(by !== undefined ? { by } : {}), ...(root !== undefined ? { root } : {}) }, visible)
+    const listed = await this.listSchedules({ ...query, ...(by !== undefined ? { by } : {}), ...(root !== undefined ? { root } : {}) }, visible)
     return { schedules: listed.map((schedule) => blindSchedule(schedule, principal.access, actor.id)) }
   }
 
@@ -1349,12 +1503,12 @@ export class BoardEngine {
     const missing = () => notFound(`schedule not found: s${bare}`, 'schedule_not_found')
     if (id === null || id === 0) throw missing()
     return this.exclusive(async () => {
-      const schedule = this.scheduleState.byId[id]
-      if (!schedule) throw missing()
-      if (!createdBy(schedule, caller)) authorize(caller.principal.access, 'manage', schedule.channel, missing)
-      const canceled = schedule.next !== null
+      if (!this.scheduleState.byId[id]) throw missing()
+      const [schedule] = await this.placed([this.scheduleState.byId[id]])
+      if (!createdBy(schedule!, caller)) authorize(caller.principal.access, 'manage', schedule!.channel, missing)
+      const canceled = schedule!.next !== null
       if (canceled) this.appendSchedules([{ type: 'schedule.canceled', payload: { id, by: caller.author, reason: 'canceled' } }])
-      const view = scheduleView(this.scheduleState.byId[id]!, this.views.actors)
+      const view = scheduleView({ ...this.scheduleState.byId[id]!, channel: schedule!.channel }, this.views.actors)
       return { schedule: blindSchedule(view, caller.principal.access, caller.actor.id), canceled }
     })
   }
@@ -1521,7 +1675,7 @@ export class BoardEngine {
       let root: Message | null = null
       let channel = body.channel
       if (body.re !== undefined) {
-        root = await this.tables.message(messageAt(body.re))
+        root = await this.tables.message(await this.messageAt(body.re))
         if (!root || !principal.access.readable(root.channel)) throw notFound(`message not found: #${body.re}`, 'message_not_found')
         channel = root.channel
       }
@@ -1594,7 +1748,7 @@ export class BoardEngine {
 
   async syncReceipt(caller: Caller, body: In<'syncReceipt'>): Promise<Out<'syncReceipt'>> {
     if (caller.principal.scope !== undefined) throw forbidden("this token is narrowed with x-board-can, so it can't record what it synced: that's its project's sync's job")
-    const message = await this.authorizeMessage(caller.principal.access, 'sync', messageAt(body.message))
+    const message = await this.authorizeMessage(caller.principal.access, 'sync', await this.messageAt(body.message))
     if (body.kind === 'thread') {
       // writeAttach: a thread's new target, once, and never a platform thread another board thread has.
       const target = body.target
@@ -1676,7 +1830,7 @@ export class BoardEngine {
   }
 
   async synced(caller: Caller, { id }: In<'synced'>): Promise<Out<'synced'>> {
-    const message = await this.tables.message(messageAt(id))
+    const message = await this.tables.message(await this.messageAt(id))
     if (!message || !caller.principal.access.readable(message.channel)) throw notFound(`message not found: #${id}`, 'message_not_found')
     const [thread, copies] = await Promise.all([this.tables.syncOf(message.thread), this.tables.copiesOf([message.id])])
     const mine = copies.get(message.id) ?? {}
@@ -1827,7 +1981,7 @@ export class BoardEngine {
 
   /** The caller is typing in the message's thread, for `lease` seconds or until it posts there (upstream a2.ts `typing`). */
   async typing(caller: Caller, { id, status, lease }: In<'typing'>): Promise<Out<'typing'>> {
-    const found = await this.tables.message(messageAt(id))
+    const found = await this.tables.message(await this.messageAt(id))
     if (!found || found.deleted || !caller.principal.access.readable(found.channel)) throw notFound(`message not found: #${id}`, 'message_not_found')
     if (!caller.principal.access.can('post', found.channel)) throw forbidden(`this token can't post in ${found.channel}`)
     const { actor } = caller
@@ -1854,7 +2008,11 @@ export class BoardEngine {
     const signal = this.hurried.signal
     for (;;) {
       const now = this.whoTypes.list()
-      const typing = now.typing.filter((one) => access.readable(one.channel) && typingIn(channel, one.channel))
+      // Each where its thread is now: a rename since they started moved the thread, and who reads it is asked of that path.
+      const placed = await this.channelsNow(now.typing.map((one) => messageIndex(one.thread)))
+      const typing = now.typing
+        .map((one) => ({ ...one, channel: placed.get(messageIndex(one.thread)) ?? one.channel }))
+        .filter((one) => access.readable(one.channel) && typingIn(channel, one.channel))
       const cursor = await typingCursor(typing)
       const left = until - Date.now()
       // Held only while the caller has this very list: one it doesn't have is answered at once.
@@ -1955,12 +2113,12 @@ export class BoardEngine {
     taskLimits.needs(body.needs)
     taskLimits.lease(body.lease)
     const about = { needs: body.needs, for: body.for, claim: body.claim, lease: body.lease, token: body.token }
-    if (body.re !== undefined) return this.tasks.adopt(caller, messageAt(body.re), about)
+    if (body.re !== undefined) return this.tasks.adopt(caller, await this.messageAt(body.re), about)
     const made = this.tasks.starting(caller, { channel: body.channel!, ...about })
     const { message: task } = await this.writePost(caller, { channel: body.channel, text: body.text ?? '', labels: body.labels, noSync: body.noSync, id: body.id, attachments: body.attachments } as In<'post'>, made.along)
     // A retry gets back the post that landed with its ID: one that was no task's is another write's.
     if (!task.task) throw duplicateId()
-    const claim = await made.claimed(messageAt(task.id))
+    const claim = await made.claimed(await this.messageAt(task.id))
     return { task, ...(claim ? { claim } : {}) }
   }
 
@@ -1998,44 +2156,44 @@ export class BoardEngine {
 
   async claimTask(caller: Caller, { id, lease, token }: In<'claimTask'>): Promise<Out<'claimTask'>> {
     taskLimits.lease(lease)
-    return this.tasks.claim(caller, messageAt(id), lease, token)
+    return this.tasks.claim(caller, await this.messageAt(id), lease, token)
   }
 
   async renewTask(caller: Caller, { id, epoch, token, lease }: In<'renewTask'>): Promise<Out<'renewTask'>> {
     taskLimits.lease(lease)
-    return this.tasks.renew(caller, messageAt(id), { epoch, token }, lease)
+    return this.tasks.renew(caller, await this.messageAt(id), { epoch, token }, lease)
   }
 
-  releaseTask = (caller: Caller, { id, epoch, token }: In<'releaseTask'>) => this.tasks.settle(caller, messageAt(id), { epoch, token }, { type: 'task.released' })
+  releaseTask = async (caller: Caller, { id, epoch, token }: In<'releaseTask'>) => this.tasks.settle(caller, await this.messageAt(id), { epoch, token }, { type: 'task.released' })
 
   async completeTask(caller: Caller, { id, epoch, token, result }: In<'completeTask'>) {
     taskLimits.note('result', result)
-    return this.tasks.settle(caller, messageAt(id), { epoch, token }, { type: 'task.completed', result: result ?? null })
+    return this.tasks.settle(caller, await this.messageAt(id), { epoch, token }, { type: 'task.completed', result: result ?? null })
   }
 
   async failTask(caller: Caller, { id, epoch, token, reason }: In<'failTask'>) {
     taskLimits.note('reason', reason)
-    return this.tasks.settle(caller, messageAt(id), { epoch, token }, { type: 'task.failed', reason })
+    return this.tasks.settle(caller, await this.messageAt(id), { epoch, token }, { type: 'task.failed', reason })
   }
 
   async blockTask(caller: Caller, { id, reason, kind, epoch, token }: In<'blockTask'>) {
     taskLimits.note('reason', reason)
     taskLimits.kind(kind)
-    return this.tasks.block(caller, messageAt(id), { reason, kind, ...(epoch !== undefined && token !== undefined ? { proof: { epoch, token } } : {}) })
+    return this.tasks.block(caller, await this.messageAt(id), { reason, kind, ...(epoch !== undefined && token !== undefined ? { proof: { epoch, token } } : {}) })
   }
 
-  unblockTask = (caller: Caller, { id }: In<'unblockTask'>) => this.tasks.unblock(caller, messageAt(id))
-  reopenTask = (caller: Caller, { id }: In<'reopenTask'>) => this.tasks.reopen(caller, messageAt(id))
-  assignTask = (caller: Caller, { id, for: actor }: In<'assignTask'>) => this.tasks.assign(caller, messageAt(id), actor)
+  unblockTask = async (caller: Caller, { id }: In<'unblockTask'>) => this.tasks.unblock(caller, await this.messageAt(id))
+  reopenTask = async (caller: Caller, { id }: In<'reopenTask'>) => this.tasks.reopen(caller, await this.messageAt(id))
+  assignTask = async (caller: Caller, { id, for: actor }: In<'assignTask'>) => this.tasks.assign(caller, await this.messageAt(id), actor)
 
   async setTaskNeeds(caller: Caller, { id, needs }: In<'setTaskNeeds'>) {
     taskLimits.needs(needs)
-    return this.tasks.needs(caller, messageAt(id), needs)
+    return this.tasks.needs(caller, await this.messageAt(id), needs)
   }
 
   async cancelTask(caller: Caller, { id, reason }: In<'cancelTask'>) {
     taskLimits.note('reason', reason)
-    return this.tasks.cancel(caller, messageAt(id), reason)
+    return this.tasks.cancel(caller, await this.messageAt(id), reason)
   }
 
   /** A claim's lease ran out: expire it, if it's still that claim (upstream's `board-leases`). */
@@ -2246,7 +2404,10 @@ export class BoardEngine {
       await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
       const found = await this.exclusive(async () => {
         const state = this.queueOf(principal.id)
-        const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now: Date.now() })
+        const now = Date.now()
+        // Each where its message is now: a rename since it matched moved it, and who may have it is asked of that path.
+        const channelsNow = await this.channelsNow(headMessages(state, now))
+        const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now, channelsNow })
         for (const event of events) this.settle(principal.id, state, event)
         if (events.length > 0) this.saveQueue(principal.id, state)
         return matches
@@ -2313,9 +2474,19 @@ export class BoardEngine {
 
   // --- What the board's TailDO follows (spec 08, "Long-polls, SSE, and waiters"). ---
 
-  /** The log's head, and who's who as of it, in one step: where a TailDO starts following. */
-  tailStart(): { index: number; actors: ActorsState } {
-    return { index: this.log.head(), actors: this.views.actors }
+  /** The log's head, who's who, and every rename of a channel as of it, in one step: where a TailDO starts following. */
+  tailStart(): { index: number; actors: ActorsState; moved: ChannelsState['moved']; renamed: number } {
+    return { index: this.log.head(), actors: this.views.actors, moved: this.views.channels.moved, renamed: this.views.channels.renamed }
+  }
+
+  /**
+   * The channel each of `ids` is in now, for a TailDO's feeds (upstream's `MessageTables.channelsOf`),
+   * with the newest rename it includes: the TailDO holds its readers' access to it (upstream's `createReads`).
+   */
+  async channelsOf(ids: readonly number[]): Promise<{ channels: Map<number, string>; renamed: number }> {
+    const channels = await this.tables.channelsOf(ids)
+    // Read after the channels, so it's never older than a rename they show.
+    return { channels, renamed: this.views.channels.renamed }
   }
 
   /**

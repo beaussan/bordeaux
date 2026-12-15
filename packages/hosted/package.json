@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@dosu/bordeaux": "workspace:*",
-    "@vercel/board": "0.81.0"
+    "@vercel/board": "0.83.1"
   },
   "devDependencies": {
     "cf": "^1.0.0",

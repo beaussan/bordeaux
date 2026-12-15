@@ -104,6 +104,11 @@ export function foldMessages(
   state: MessagesState,
   event: BoardEvent,
 ): MessagesState {
+  // A rename changes no message: each one in the channel says its new path, at the version it had.
+  if (event.type === 'channel.renamed') {
+    for (const message of Object.values(state.byId)) if (message.channel === event.payload.from) message.channel = event.payload.to
+    return state
+  }
   // Each change to a message is its newest version, so of two views of it, the later is newer.
   const changed = foldMessage(state, event)
   if (changed) {
@@ -123,7 +128,8 @@ function foldMessage(state: MessagesState, event: BoardEvent): Message | undefin
       const { payload } = event
       const message: Message = {
         id: event.index,
-        channel: payload.channel,
+        // A reply is in its root's channel: one written as that channel was renamed names its old path.
+        channel: (payload.re === null ? undefined : state.byId[payload.re]?.channel) ?? payload.channel,
         text: payload.text,
         re: payload.re,
         replyTo: payload.replyTo,
@@ -385,7 +391,46 @@ export type Channel = {
   threads: number
 }
 
-export type ChannelsState = Record<string, Channel>
+export type ChannelsState = {
+  /** The board's channels, by the path each has now. */
+  byPath: Record<string, Channel>
+  /** Each path a channel was renamed from → where it went and at which event, oldest first. */
+  moved: Record<string, { to: string; index: number }[]>
+  /** The index of the newest rename, 0 before any. */
+  renamed: number
+}
+
+/**
+ * The path a channel has at event `until` (now, by default), that had `path` at event `at`: it
+ * follows each rename of it from there. A path is one channel's at a time, so the first rename of
+ * it after `at` is that channel's.
+ */
+export function pathNow(state: ChannelsState, path: string, at: number, until = Infinity): string {
+  for (let since = at; ; ) {
+    const from = since
+    const next = own(state.moved, path)?.find((move) => move.index > from && move.index < until)
+    if (!next) return path
+    path = next.to
+    since = next.index
+  }
+}
+
+/**
+ * The channel a post is in, by the path it had when the post was written: `at` is the post, and
+ * `state` holds every rename before it. A root's is the one it names. A reply's is its root's, by
+ * the path its writer read a moment before, and the channel may have been renamed in that moment.
+ * It was when the path was renamed away after the root was posted and no channel was renamed to it
+ * since: one made there since can't hold a root that old. The reply is where that channel went.
+ * (Two renames in that one moment, away from the path and another channel to it, count the reply
+ * for the wrong one here. The tables don't go by this: a reply's row has its root's channel.)
+ */
+export function channelOfPost(state: ChannelsState, channel: string, re: number | null, at = Infinity): string {
+  if (re === null) return channel
+  const left = own(state.moved, channel)?.findLast((move) => move.index < at)
+  if (!left || re > left.index) return channel
+  for (const moves of Object.values(state.moved)) if (moves.some((move) => move.to === channel && move.index > left.index && move.index < at)) return channel
+  return pathNow(state, left.to, left.index, at)
+}
 
 export type Actor = {
   id: string
@@ -484,6 +529,10 @@ const addTarget = (thread: SyncedThread, target: string) => {
 
 export function foldSync(state: SyncState, event: BoardEvent): SyncState {
   switch (event.type) {
+    case 'channel.renamed': {
+      for (const thread of Object.values(state.threads)) if (thread.channel === event.payload.from) thread.channel = event.payload.to
+      return state
+    }
     case 'message.posted': {
       const { payload } = event
       if (payload.re === null)
