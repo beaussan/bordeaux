@@ -10,7 +10,7 @@ import type { Access, Permission } from '@vercel/board/access'
 import { derivedId, isKeyIdOf } from '../upstream/client/ids.ts'
 import { ALONG_MAX, BOARD_SESSION, type BoardEvent } from '../upstream/contract/events.ts'
 import { foldMessages, type ActorsState, type Channel, type ChannelsState, type Message, type MessagesState } from '../upstream/contract/folds.ts'
-import { extractMentions, isEmail, replaceMentions } from '../upstream/contract/mentions.ts'
+import { extractMentions, isEmail, nameUnderOwner, replaceMentions } from '../upstream/contract/mentions.ts'
 import { own } from '../upstream/contract/own.ts'
 import { isOrUnder, nameOrUnder, platformProfile } from '../upstream/contract/profiles.ts'
 import { ATTACHMENTS_PER_MESSAGE_MAX, EDITED_HOLD, MESSAGE_TEXT_MAX, type Attachment, type Author } from '../upstream/contract/schemas.ts'
@@ -1061,32 +1061,44 @@ export class BoardEngine {
   }
 
   /** The board's actors in the order a list of them has, and where the log stood then (upstream a2.ts `actorsNow`). */
-  private actorsAt: { position: number; directory: ActorDirectory<Actor> } | null = null
+  private actorsAt: { position: number; directory: ActorDirectory<Actor>; owned: ReadonlyMap<string, readonly string[]> } | null = null
 
   /**
    * The board's actors, put in order once for each position of the log: a list read a page at a time,
    * as a write that names a handle reads it, sorts them once however many pages it fills (upstream a2.ts `actorsNow`).
    */
-  private actorsNow(): ActorDirectory<Actor> {
+  private actorsNow(): { directory: ActorDirectory<Actor>; owned: ReadonlyMap<string, readonly string[]> } {
     const position = this.log.head()
-    if (this.actorsAt?.position === position) return this.actorsAt.directory
-    return (this.actorsAt = { position, directory: actorDirectory(Object.values(this.views.actors.byId)) }).directory
+    if (this.actorsAt?.position === position) return this.actorsAt
+    const actors = Object.values(this.views.actors.byId)
+    // Who has each name after their owner's `/`: whom a bare handle could mean.
+    const owned = new Map<string, string[]>()
+    for (const { id, handle } of actors) {
+      const name = nameUnderOwner(handle.toLowerCase())
+      if (name === null) continue
+      const ids = owned.get(name)
+      if (ids) ids.push(id)
+      else owned.set(name, [id])
+    }
+    this.actorsAt = { position, directory: actorDirectory(actors), owned }
+    return this.actorsAt
   }
 
-  /** A page of the board's actors, by handle, or the ones named by ID or handle (upstream a2.ts `actors`). */
-  async actors(caller: Caller, { id: only, handle: handles, prefix, after, limit = ACTORS_LIMIT_DEFAULT }: In<'actors'>): Promise<Out<'actors'>> {
+  /** A page of the board's actors, by handle, or the ones named by ID, handle, or bare name (upstream a2.ts `actors`). */
+  async actors(caller: Caller, { id: only, handle: handles, bare, prefix, after, limit = ACTORS_LIMIT_DEFAULT }: In<'actors'>): Promise<Out<'actors'>> {
     const { principal, actor } = caller
     const state = this.views.actors
-    const directory = this.actorsNow()
+    const { directory, owned } = this.actorsNow()
     // A reader of every channel sees everyone; anyone else, who wrote, was mentioned by ID, or reacted where they read, and themselves.
     let shown: ((found: { id: string }) => boolean) | undefined
     if (!principal.access.readsAll) {
       const ids = await this.actorsIn(principal.access)
       shown = ({ id }) => id === actor.id || ids.has(id)
     }
-    // Named by ID, or by a handle in full: whoever has it, since several can.
+    // Named by ID, by a handle in full, or by the name after their owner's: whoever has it, since several can.
     const having = (handle: string) => (Object.hasOwn(state.byHandle, handle.toLowerCase()) ? state.byHandle[handle.toLowerCase()]! : [])
-    const wanted = only || handles ? new Set([...(only ?? []), ...(handles ?? []).flatMap(having)]) : null
+    const wanted =
+      only || handles || bare ? new Set([...(only ?? []), ...(handles ?? []).flatMap(having), ...(bare ?? []).flatMap((name) => owned.get(name.toLowerCase()) ?? [])]) : null
     // By handle, a page at a time: what's under a profile only by a prefix that reaches it, or by name.
     const page = wanted
       ? actorsPage(actorDirectory([...wanted].flatMap((id) => (Object.hasOwn(state.byId, id) ? [state.byId[id]!] : []))), { prefix, after, limit, named: true, ...(shown ? { shown } : {}) })

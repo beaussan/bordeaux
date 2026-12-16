@@ -114,11 +114,14 @@ export const ACTORS_AFTER_MAX = 4096
  * after a page's `next`. A profile under another (`julian/claude/812`) is listed only by a prefix
  * that runs past the profile above it (`julian/claude/`), so a list with no prefix stops at the
  * profiles directly under a principal. With `id` or `handle`, only the ones they name, at any
- * depth: by ID, or by a handle in full, in any case. Someone the board doesn't have is left out.
+ * depth: by ID, or by a handle in full, in any case. With `bare`, whoever has that name after an
+ * owner's `/`, as `claude` is in `julian/claude`: who a bare `@claude` could mean. Someone the
+ * board doesn't have is left out.
  */
 export const ActorsQuery = z.strictObject({
   id: repeated.pipe(z.array(z.string().min(1).max(300)).min(1).max(ACTORS_BY_ID_MAX)).optional(),
   handle: repeated.pipe(z.array(z.string().min(1).max(300)).min(1).max(ACTORS_BY_ID_MAX)).optional(),
+  bare: repeated.pipe(z.array(z.string().min(1).max(300)).min(1).max(ACTORS_BY_ID_MAX)).optional(),
   prefix: z.string().min(1).max(300).optional(),
   after: z.string().min(1).max(ACTORS_AFTER_MAX).optional(),
   limit: z.coerce.number().int().min(1).max(ACTORS_LIMIT_MAX).optional(),
@@ -1089,8 +1092,8 @@ export type SchemaView = {
  */
 export type TaskView = Omit<Task, 'needs' | 'claim' | 'assigner' | 'needsSetter'> & {
   /**
-   * Who assigned it to `for`: whoever made it for that actor, or assigned it to them since. Null when it's for anyone,
-   * and for a task assigned before boards kept who did.
+   * Who set `for` to what it is now, null included: whoever made it, for an actor or for anyone, or assigned it or put
+   * it back in the pool since. Null only where nothing says who: `for` was set before boards kept who did.
    */
   assignedBy: Author | null
   /** The tasks it waits for, by their IDs. */

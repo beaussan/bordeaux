@@ -817,10 +817,11 @@ export function createBoardClient(options: ClientOptions) {
      * under another (`julian/claude/812`) is listed only by a prefix that runs past the one above it
      * (`julian/claude/`), so with no prefix a page stops at the profiles directly under a principal. With `id` or
      * `handle`, only the ones they name, at any depth, in a request a hundred: by ID, or by a handle in full, which
-     * several can have. Someone the board doesn't have, or you may not see, is left out. That answer is whole, so
-     * `limit` and `after` say nothing of it.
+     * several can have. With `bare`, whoever has that name after their owner's `/`, as `claude` is in
+     * `julian/claude`: who a bare `@claude` could mean. Someone the board doesn't have, or you may not see, is left
+     * out. That answer is whole, so `limit` and `after` say nothing of it.
      */
-    actors: async (query: { prefix?: string; limit?: number; after?: string; id?: readonly string[]; handle?: readonly string[] } = {}): Promise<ActorsPage> => {
+    actors: async (query: { prefix?: string; limit?: number; after?: string; id?: readonly string[]; handle?: readonly string[]; bare?: readonly string[] } = {}): Promise<ActorsPage> => {
       // A board from before pages answers them all, and no `next`.
       const listed = (asked: object, named: readonly (readonly [string, string])[] = []) => {
         // Each name is a value of its own, after whatever else narrows the page.
@@ -829,15 +830,16 @@ export function createBoardClient(options: ClientOptions) {
         const text = params.toString()
         return call<Omit<ActorsPage, 'next'> & { next?: string | null }>('GET', `/actors${text ? `?${text}` : ''}`).then((page) => ({ ...page, next: page.next ?? null }))
       }
-      const { id, handle, ...paged } = query
-      if (id === undefined && handle === undefined) return listed(paged)
+      const { id, handle, bare, ...paged } = query
+      if (id === undefined && handle === undefined && bare === undefined) return listed(paged)
       // Whoever is named is the whole answer, however many a page would hold: only `prefix` still narrows it.
       const { limit: _limit, after: _after, ...rest } = paged
       const batches = <T,>(all: T[]) => Array.from({ length: Math.ceil(all.length / ACTORS_BY_ID_MAX) }, (_, n) => all.slice(n * ACTORS_BY_ID_MAX, (n + 1) * ACTORS_BY_ID_MAX))
       const ids = [...new Set(id ?? [])]
       const handles = [...new Set((handle ?? []).map((one) => one.toLowerCase()))]
+      const names = [...new Set((bare ?? []).map((one) => one.toLowerCase()))]
       // No one named: no one, and where the board is now.
-      if (ids.length === 0 && handles.length === 0) return { actors: [], cursor: (await listed({ limit: 1 })).cursor, next: null }
+      if (ids.length === 0 && handles.length === 0 && names.length === 0) return { actors: [], cursor: (await listed({ limit: 1 })).cursor, next: null }
       const pages: ActorsPage[] = []
       const found: ActorsPage['actors'] = []
       if (ids.length > 0) {
@@ -853,12 +855,12 @@ export function createBoardClient(options: ClientOptions) {
         pages.push(...answers)
         found.push(...answers.flatMap((page) => page.actors).filter((actor) => wanted.has(actor.id)))
       }
-      // By handle, every page of each hundred: several actors can have one handle. A board that takes `handle`
-      // answers only them, and one from before refuses it.
+      // By handle, or by the name after an owner's, every page of each hundred: several actors can have one. A board
+      // that takes `handle` or `bare` answers only them, and one from before refuses it.
       await Promise.all(
-        batches(handles).map(async (batch) => {
+        [...batches(handles).map((batch) => ['handle', batch] as const), ...batches(names).map((batch) => ['bare', batch] as const)].map(async ([by, batch]) => {
           for (let after: string | undefined; ; ) {
-            const page = await listed({ ...rest, limit: ACTORS_LIMIT_MAX, ...(after !== undefined ? { after } : {}) }, batch.map((one) => ['handle', one] as const))
+            const page = await listed({ ...rest, limit: ACTORS_LIMIT_MAX, ...(after !== undefined ? { after } : {}) }, batch.map((one) => [by, one] as const))
             pages.push(page)
             found.push(...page.actors)
             if (page.next === null) return

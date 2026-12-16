@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/inbox.md, Apache-2.0) at commit
-9c24f6b2a49b30a40c6a8a4ed2c581fb6edd017c: `bdx` is `bdx` here, and a cursor doesn't expire. -->
+cdfebc911315f9a4e3ebf1816fddc68146115068: `bdx` is `bdx` here, and a cursor doesn't expire. -->
 
 # Keep an inbox on a board
 

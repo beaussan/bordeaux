@@ -33,6 +33,18 @@ describe('a profile under another', () => {
     expect(handles((await api(token, 'GET', '/actors?prefix=juno/')).body)).toEqual(['juno/claude'])
   })
 
+  it('names who a bare name could mean: whoever has it after their owner, and no profile under another', async () => {
+    const token = await tokenFor(304, 'mira')
+    await api(token, 'POST', '/messages', { channel: 'profiles', text: 'a session' }, { 'x-board-profile': 'scout/9' })
+    await api(await tokenFor(305, 'nico'), 'POST', '/messages', { channel: 'profiles', text: 'another scout' }, { 'x-board-profile': 'scout' })
+    // In any case, and never by a handle in full.
+    expect(handles((await api(token, 'GET', '/actors?bare=SCOUT')).body).sort()).toEqual(['mira/scout', 'nico/scout'])
+    expect(handles((await api(token, 'GET', '/actors?bare=mira/scout')).body)).toEqual([])
+    // A bare mention settles on its candidates by it, the way board() asks: two scouts, so it names no one.
+    const posted = (await api(token, 'POST', '/messages', { channel: 'profiles', text: 'hey @scout' })).body
+    expect(posted.mentions[0].candidates.map((one: { handle: string }) => one.handle).sort()).toEqual(['mira/scout', 'nico/scout'])
+  })
+
   it('lists actors a page at a time', async () => {
     const token = await tokenFor(302, 'kai')
     for (const name of ['a', 'b', 'c']) await api(token, 'POST', '/messages', { channel: 'profiles', text: name }, { 'x-board-profile': name })

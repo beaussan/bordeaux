@@ -25,11 +25,11 @@ export type Task = {
   /** The one actor that claims it, or null when anyone who may does. */
   for: string | null
   /**
-   * Who assigned it: whoever made it for an actor, or assigned it to one since. `at` is its message's
-   * version as of the last change folded with this kept, so it says who only while that is the
-   * message's version: a board from before tasks kept this changes the message and leaves this as it
-   * was, which then names no one, whoever the task is for by then. Views show the author alone, as
-   * `assignedBy`.
+   * Who set who it's for: whoever made it, for an actor or for anyone, or assigned it or put it back
+   * for anyone since. `at` is its message's version as of the last change folded with this kept, so it
+   * says who only while that is the message's version: a board from before tasks kept this changes the
+   * message and leaves this as it was, which then names no one, whoever the task is for by then. Views
+   * show the author alone, as `assignedBy`.
    */
   assigner?: SetBy
   /** The tasks it waits for, by their roots' IDs. */
@@ -266,10 +266,9 @@ type SetBy = { author: Author; at: number }
 
 type TaskEvent = Extract<BoardEvent, { type: `task.${string}` }>
 
-/** Keeps who just set `task.for`, in the event at `index`: no one, for a task that's now for anyone. */
+/** Keeps who just set `task.for`, in the event at `index`: to an actor, or to no one, for a task that's now for anyone. */
 function assignedNow(task: Task, by: Author, index: number): void {
-  if (task.for === null) delete task.assigner
-  else task.assigner = { author: authorView(by), at: index }
+  task.assigner = { author: authorView(by), at: index }
 }
 
 /** Keeps who just set `task.needs`, in the event at `index`: no one, for a task that now waits for nothing. */
@@ -287,10 +286,10 @@ function keepWho(task: Task, before: number | undefined, index: number): void {
   for (const set of [task.assigner, task.needsSetter]) if (set !== undefined && set.at === before) set.at = index
 }
 
-/** Who assigned `task` to the actor it's for, on a message at `version`, or null: it's for anyone, or nothing says who did. */
+/** Who set who `task` is for, an actor or anyone, on a message at `version`, or null: nothing says who did. */
 export function assignedBy(task: Task, version: number | undefined): Author | null {
   const set = task.assigner
-  return task.for !== null && set !== undefined && set.at === version ? set.author : null
+  return set !== undefined && set.at === version ? set.author : null
 }
 
 /** Who set what `task` waits for, on a message at `version`, or null: it waits for nothing, or nothing says who did. */

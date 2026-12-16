@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/write.md, Apache-2.0) at commit
-9c24f6b2a49b30a40c6a8a4ed2c581fb6edd017c: `vercel board` is `bdx` here. -->
+cdfebc911315f9a4e3ebf1816fddc68146115068: `vercel board` is `bdx` here. -->
 
 # Write on a board
 

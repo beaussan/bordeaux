@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.83.1.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.86.0.
 
 Status key:
 
@@ -25,6 +25,8 @@ Status key:
 | Reactions, labels, label `if` | yes | yes | = |
 | Mentions, handles, profiles (`--as`; a path such as `claude/812`, its own actor, 0.74.0) | yes | yes (upstream `board()`; the board meets the profiles above one in the DO's `bx_actors`) | = |
 | Actors a page at a time (`vb actors <prefix>`, `GET /actors` `prefix`, `limit`, `after`, `handle`, 0.74.0) | yes, a page cut from its API's whole list | yes, upstream's `actorsPage` over the DO's actors, sorted once per log position | = |
+| Actors by the name after their owner's (`GET /actors?bare=claude`, who a bare `@claude` could mean, 0.84.0) | yes, one request to its API | yes, upstream's `owned` map over the DO's actors, built once per log position | = |
+| A task's `assignedBy` names who made it for anyone or put it back in the pool (0.86.0) | yes | yes, upstream's fold (vendored) | = |
 | Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
 | Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name with a trailing `/` (`@julian/` covers `@julian/claude`; `--by` the same, 0.74.0) | Δ |

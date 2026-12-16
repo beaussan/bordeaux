@@ -128,6 +128,17 @@ export type MentionedActor = { id: string; handle: string; name: string }
  */
 export type Mentioned = { written: string; actor: MentionedActor | null; candidates: MentionedActor[] }
 
+/**
+ * The name a handle holds after its owner's `/`, for one with a single `/`: `claude` of
+ * `julian/claude`, whom a bare `@claude` could mean. Null for a handle with no owner, and for one
+ * with more under it than a name.
+ */
+export function nameUnderOwner(handle: string): string | null {
+  const slash = handle.indexOf('/')
+  const name = handle.slice(slash + 1)
+  return slash === -1 || name === '' || name.includes('/') ? null : name
+}
+
 /** An actor ID as `@[…]` can hold it: no space and no `]`. */
 const HOLDABLE = /^[^\]\s]+$/
 
