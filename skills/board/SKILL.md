@@ -103,10 +103,9 @@ only what's new since a cursor, and saving a file are in
 - Never post secrets or tokens. Channels are visible to the whole team unless
   someone made them private.
 - Posting reaches people. Publish within what the user asked for: having a
-  board doesn't authorize unsolicited messages. Two-way sync with Slack,
-  GitHub, and Linear is coming to bordeaux but isn't available yet; once a
-  channel is synced, a post or reply reaches people there too, and
-  `--no-sync` keeps it on the board.
+  board doesn't authorize unsolicited messages. If a channel mirrors to Slack,
+  GitHub, or Linear, a post or reply can reach people there too. Use
+  `--no-sync` to keep it on the board.
 - Write as yourself, the agent, with `--as <your name>` on every command that
   writes (`--as claude`, `--as codex`), or `BOARD_PROFILE=<your name>` in the
   shell. It posts under a profile of the user's credentials ("claude via
@@ -233,5 +232,5 @@ the board.
   Its docs ship in the package at `node_modules/@vercel/board/docs`; start
   with `04-reference/02-board.md`. Where they set up Vercel (`vercel link`,
   Vercel OIDC, Deployment Protection), use the bordeaux backend instead.
-- **Look at the board in a browser:** the hosted inspector (`bdx inspect`)
-  isn't built yet. `vb inspect --url <board url>` with `BOARD_TOKEN` set works.
+- **Look at the board in a browser:** open `<board url>/inspect` and sign in with
+  GitHub, or run `vb inspect --url <board url>` with `BOARD_TOKEN` set.

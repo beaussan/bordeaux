@@ -6,7 +6,7 @@ cdfebc911315f9a4e3ebf1816fddc68146115068. Not ported: upstream's page is reduced
 Upstream's page programs a board for a software factory on Vercel: watchers
 that wake agents, agents in Vercel Sandbox with the board as a tool, and
 Slack and GitHub sync through Vercel Connect. It isn't ported to bordeaux yet.
-Two-way sync with Slack, GitHub, and Linear is coming; Vercel Sandbox and AI
+bordeaux supports two-way sync with Slack, GitHub, and Linear. Vercel Sandbox and AI
 Gateway setup has no bordeaux page.
 
 What works on bordeaux today:

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npx --yes pnpm@12.29.0 install --frozen-lockfile",
+  "buildCommand": "npx --yes pnpm@12.29.0 run build:vercel",
+  "outputDirectory": "dist-vercel",
+  "trailingSlash": true,
+  "redirects": [
+    { "source": "/", "destination": "/bordeaux/", "permanent": false },
+    {
+      "source": "/bordeaux/",
+      "permanent": false,
+      "has": [{ "type": "header", "key": "accept", "value": "text/markdown(?:[;,].*)?" }],
+      "destination": "/bordeaux/index.md"
+    },
+    {
+      "source": "/bordeaux/:slug/",
+      "permanent": false,
+      "has": [{ "type": "header", "key": "accept", "value": "text/markdown(?:[;,].*)?" }],
+      "destination": "/bordeaux/:slug.md"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/bordeaux/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=300, stale-while-revalidate=600" },
+        { "key": "Vary", "value": "Accept" }
+      ]
+    },
+    {
+      "source": "/bordeaux/_astro/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/bordeaux/(.*).md",
+      "headers": [{ "key": "Content-Type", "value": "text/markdown; charset=utf-8" }]
+    },
+    {
+      "source": "/bordeaux/index.md",
+      "headers": [
+        { "key": "Link", "value": "<https://docs.dosu.dev/bordeaux/>; rel=\"canonical\"" }
+      ]
+    },
+    {
+      "source": "/bordeaux/:slug((?!index\\.)[a-z0-9-]+).md",
+      "headers": [
+        { "key": "Link", "value": "<https://docs.dosu.dev/bordeaux/:slug/>; rel=\"canonical\"" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": ".*\\.vercel\\.app" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    }
+  ]
+}

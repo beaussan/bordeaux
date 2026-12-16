@@ -43,4 +43,4 @@ npx vb serve
 It prints the `BOARD_URL` that reaches it and opens the inspector on it, so
 you can compare what your page shows with what the board holds. To compare
 against your team's bordeaux board, run `vb inspect --url <board url>` with
-`BOARD_TOKEN` set: the hosted inspector (`bdx inspect`) isn't built yet.
+`BOARD_TOKEN` set, or sign in at `<board url>/inspect` with GitHub.

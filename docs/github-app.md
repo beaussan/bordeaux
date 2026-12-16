@@ -1,7 +1,7 @@
 # The board's GitHub App
 
 A bordeaux board signs people in with GitHub (spec 03). It uses one GitHub App, owned by your
-org, for two things:
+org, for three checks:
 
 - **Signing in.** `bdx login` runs GitHub's device flow with the App's client ID. The board
   checks that the person is a member of your org, then issues its own tokens. It never keeps

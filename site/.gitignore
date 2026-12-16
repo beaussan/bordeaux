@@ -1,0 +1,9 @@
+node_modules/
+.astro/
+.vercel/
+dist/
+dist-vercel/
+src/generated/
+src/content/docs/
+public/*.md
+public/media/

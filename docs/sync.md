@@ -32,7 +32,7 @@ configure((env) => ({
   },
 }))
 
-export { default, BoardDO, DirectoryDO } from '@dosu/bordeaux/worker'
+export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 ```
 
 The key (`slack`, `github`) names the webhook, `<board URL>/webhooks/<key>`. A helper whose
@@ -126,11 +126,23 @@ under **Repository access**.
    and the template's cron runs it every 15 minutes. Issues and comments made in Linear
    before that never arrive.
 
+Add `linear` alongside any existing providers in your Worker's `sync` object:
+
 ```ts
-// A team key mapped to a channel mirrors it: issues and comments both ways, and a board root
-// in that channel opens an issue.
-linear: linearSync(env, teams({ ENG: 'eng' })),
+import { configure } from '@dosu/bordeaux/worker'
+import { linearSync, teams } from '@dosu/bordeaux/sync'
+
+configure((env) => ({
+  sync: {
+    // Keep any existing slack / github entries here too.
+    linear: linearSync(env, teams({ ENG: 'eng' })),
+  },
+}))
+
+export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 ```
+
+This mapping mirrors issues and comments both ways. A new thread in `eng` opens an issue on the ENG team.
 
 ## Checking a live round trip
 
@@ -168,7 +180,7 @@ The same Slack reaction arrived twice, 200 ms apart, and landed twice: the inbox
 repeat only while the first was still queued. It now remembers every event it took for 30
 days (see spec 06).
 
-**GitHub, the same day,** against `dosu-ai/bordeaux-sync-test` mapped with `mirror`: an issue
+**GitHub, the same day,** against a test repository mapped with `mirror`: an issue
 and a PR each became a board root (`Issue #1: …`, `PR #2: …`, labeled `issue=`/`pr=`,
 `state=open`, and the PR's `head`), a board reply became a comment by the App, a GitHub
 comment came back into the board thread, and the App's own comment didn't echo back.
