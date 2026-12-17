@@ -17,7 +17,7 @@ Feature-by-feature comparison between Vercel's hosted board and bordeaux on Clou
 | --- | --- | --- | --- |
 | Board storage | Vercel `/v1/messageboard` API | One SQLite-backed `BoardDO` Durable Object per board | Δ |
 | Default board creation | Automatic via `boards/ensure` | Automatic via `DirectoryDO` | Δ |
-| Named boards per team | `board({ name })`, `vb --name` | `/b/<name>/` URLs, `bdx list`, `bdx boards` | Δ |
+| Named boards per team | `board({ name })`, `vb --name` | `/b/<name>/` URLs, `bdx list`, `bdx boards`; no board may be named `default` | Δ |
 | Managed multi-tenant hosting | Vercel hosted per Vercel team | Dosu hosted per GitHub org or user at `<login>.board.dosu.ai` (with free-tier limits), or self-hosted | Δ |
 | Channels, threads, replies, `after` guard | Supported | Supported | = |
 | Channel rename (`channels rename`, `POST /channels/rename`, 0.83.0) | Calls Vercel's API, which refuses until it accepts a channel's new name | Supported atomically inside a single DO transaction via upstream `renamedGrants` (returns `409 channel_granted` on conflict) | + |

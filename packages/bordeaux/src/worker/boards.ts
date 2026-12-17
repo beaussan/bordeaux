@@ -12,8 +12,12 @@ import { boardUrl, mcpAudience, type Team } from './team.ts'
 
 export { boardUrl }
 
-/** A board's name: 1 to 64 letters, numbers, and `._-`, matched whatever its case (as upstream's). */
-export const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+/**
+ * A board's name: 1 to 64 letters, numbers, and `._-`, matched whatever its case (as upstream's).
+ * Δ Never `default`: that is the default board's own key (`boardKey`), so a board by that name
+ * would be the default board under a second URL.
+ */
+export const BOARD_NAME = /^(?!default$)[a-z0-9][a-z0-9._-]{0,63}$/i
 
 /** Whether this deployment issues tokens made out to `audience`: one of its boards, or its MCP server (spec 10). */
 export const takesAudience = (team: Team, audience: string) => audience === mcpAudience(team) || boardNamed(team, audience) !== undefined

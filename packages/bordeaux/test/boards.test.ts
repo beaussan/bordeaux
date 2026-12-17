@@ -22,6 +22,17 @@ describe('named boards', () => {
     expect((await api(person, 'GET', '/admin/boards')).body.boards.map((b: { name: string | null }) => b.name)).toEqual([null, 'ops'])
   })
 
+  it('refuses the name default, which is the default board itself', async () => {
+    const person = await tokenFor(32, 'ned')
+    for (const name of ['default', 'Default']) {
+      const made = await api(person, 'POST', '/admin/boards', { name })
+      expect(made.status).toBe(400)
+      expect(made.body.error.code).toBe('invalid_request')
+    }
+    expect((await api(person, 'GET', '/b/default/')).body.error.code).toBe('no_board')
+    expect((await api(person, 'GET', '/admin/boards')).body.boards.map((b: { name: string | null }) => b.name)).not.toContain('default')
+  })
+
   it("answers 404 for a board the team hasn't made", async () => {
     const response = await api(await tokenFor(31, 'mal'), 'GET', '/b/nowhere/me')
     expect(response.status).toBe(404)

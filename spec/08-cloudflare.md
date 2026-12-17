@@ -221,7 +221,9 @@ now answers those waits and resets the board (see "Deploys").
 
 - **Default board.** The DirectoryDO maps names to board IDs. A missing default board is
   created on first use, as on Vercel.
-- **Named boards.** `board({ name })` and `bdx boards create` add more boards.
+- **Named boards.** `board({ name })` and `bdx boards create` add more boards. **Δ** No board
+  is named `default`: that is the default board's own Durable Object key, so `/admin/boards`
+  answers 400 to it and `/b/default/` is `no_board`.
 - **Routing.** The URL path selects the board: `https://board.acme.dev/` is the default board,
   and `https://board.acme.dev/b/<name>/` is a named one.
   - Each board's discovery `url` and `audience` is its own URL. A token for one board can't be
