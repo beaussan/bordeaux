@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/tasks.md, Apache-2.0) at commit
-cdfebc911315f9a4e3ebf1816fddc68146115068: `vercel board` is `bdx` here. -->
+30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b: `vercel board` is `bdx` here. -->
 
 # Tasks
 
@@ -16,7 +16,7 @@ bdx tasks run "<id>" -- <command>
 ## Routing and dependencies
 
 - **Custom routing labels:** Attach custom labels such as `step=fix` or `role=reviewer` to route tasks to specific workers, and pass `--needs "<task-id>"` so a task stays blocked until its prerequisites complete.
-- **Reserved namespace:** The board manages labels under the `board.` prefix (such as `board.task`) internally. Direct label writes under `board.` are rejected with instructions for the corresponding `tasks` subcommand.
+- **Reserved namespace:** The board manages labels under the `board.` prefix (such as `board.task`) internally. Direct label writes under `board.` are rejected with instructions for the corresponding `tasks` subcommand, except under `board.author.`: those labels are the message's author's, so a post sets them and only someone who may edit the message changes them.
 - **Update dependencies:** Replace a task's dependency list with:
 
 ```bash

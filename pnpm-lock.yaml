@@ -193,19 +193,19 @@ importers:
     dependencies:
       '@chat-adapter/github':
         specifier: ^4.45.0
-        version: 4.45.0(zod@4.6.7)
+        version: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
       '@chat-adapter/linear':
         specifier: ^4.45.0
-        version: 4.45.0(graphql@17.1.0)(zod@4.6.7)
+        version: 4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7)
       '@chat-adapter/slack':
         specifier: ^4.45.0
-        version: 4.45.0(zod@4.6.7)
+        version: 4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7)
       '@vercel/board':
-        specifier: 0.86.0
-        version: 0.86.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
+        specifier: 0.87.1
+        version: 0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
       chat:
         specifier: ^4.45.0
-        version: 4.45.0(zod@4.6.7)
+        version: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
       jose:
         specifier: ^6.2.12
         version: 6.2.18
@@ -215,7 +215,7 @@ importers:
     devDependencies:
       '@chat-adapter/tests':
         specifier: ^4.45.0
-        version: 4.45.0(chat@4.45.0(zod@4.6.7))(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)))
+        version: 4.45.0(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)))
       '@cloudflare/vitest-pool-workers':
         specifier: ^0.23.0
         version: 0.23.0(@cloudflare/workers-types@5.20261125.1)(@vitest/runner@4.1.12)(@vitest/snapshot@4.1.12)(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)))
@@ -249,8 +249,8 @@ importers:
         specifier: workspace:*
         version: link:../bordeaux
       '@vercel/board':
-        specifier: 0.86.0
-        version: 0.86.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))
+        specifier: 0.87.1
+        version: 0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
     devDependencies:
       cf:
         specifier: ^1.0.0
@@ -1193,66 +1193,79 @@ packages:
     resolution: {integrity: sha512-Qct0oLM1zGNbvqs1udQnuchg+Q9uHbkMcQqCfs3M7foNn7HvEkUypfFn9o5fklimUI5OF3A2nMknd4/vrEyeVg==}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-arm-musleabihf@4.68.8':
     resolution: {integrity: sha512-xTH5vD+lW/5MU3kL/Op8RSSG/O9fxUQZuJcSBmmBeYem9uXYvCq6PDHx/oDSNeyLD/p4pGujG2PVI0R8MjAhSw==}
     cpu: [arm]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-arm64-gnu@4.68.8':
     resolution: {integrity: sha512-lPPStmynSHvwWpSrAsuemPFB+EWFObXjwz44EK4Hph47U6SBAk1Kehq5MkI7i8EYVjrXddaAV7YkJH8mX8QSZQ==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-arm64-musl@4.68.8':
     resolution: {integrity: sha512-kZkvIYAihM6l6M+giSUHayDDf/JL+TYR5bYWiAX7/jUFWvMkMmysA4GV2F0HOsXQNEyctW3x1xLjww1GqW7Q1w==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-loong64-gnu@4.68.8':
     resolution: {integrity: sha512-XZKLEIY977OJr6zUtK6nlQcLXme34c8HqVp3+WmKQxKVN6Nj+b9qE3ZHWIDHXznHJsGl2AsaMOgB0GL0fkZGUg==}
     cpu: [loong64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-loong64-musl@4.68.8':
     resolution: {integrity: sha512-+sN+Fj6F9suk8SkL6boIfXDmj9iJwSKPCTeCy8/pfTOHuzNX+duhTb9uyj6154oVK8Odl5zgL4DXRZzXjsRKcw==}
     cpu: [loong64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-ppc64-gnu@4.68.8':
     resolution: {integrity: sha512-EBCu3uDFaGwSodUl+XR8yubvVFUkSo6QK9YAIOV1vljqntzTF2/mXLM6utgLaSGf/8oM+qEe8Ai0Jd4+tyMoIQ==}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-ppc64-musl@4.68.8':
     resolution: {integrity: sha512-hRC0jWdsLBckCijx2wiUfk7zW1SqEW47yMsCNoDGmQfoqq0AjW+9UYZqxg3LTmG76PyHNdNGBSuspB3CqrhGIA==}
     cpu: [ppc64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-riscv64-gnu@4.68.8':
     resolution: {integrity: sha512-OZKrTRWyGnLITUTipbeXDdtb2dxQPyFk/Fbw9qER8pIvd2Ja9hHELkY0Fv5p9yYYkimqtzVhApKKXGv0cWGQGw==}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-riscv64-musl@4.68.8':
     resolution: {integrity: sha512-HmhSRSQ+dOeOntPfmYux4rCpOQLtsGbcGLQu4nm8ig3tuVqe/bKfDHorg36LKAqYq4X/nwFr79ImtaFHHsn4ug==}
     cpu: [riscv64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-s390x-gnu@4.68.8':
     resolution: {integrity: sha512-wk1Ci1hsMREaBELoKPSnzRAh1oUULI+8kfb2F5vVmTD2IcfR9AKMskCusizZhIAvojOtPZihPj4OdKy6ifZwhQ==}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-x64-gnu@4.68.8':
     resolution: {integrity: sha512-mDufoUJ6fnKZnCyjV3sGEDvXQQkM6j1UmINHheGX4Emau3TZWJzX3sCVmbzkNB+W2G84BiFQdDCcF09lv0i0VA==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-x64-musl@4.68.8':
     resolution: {integrity: sha512-7EGVL9rYRYQZe3UC8JQzfBN9rxk484Rfs4u/yGWumTYKUdJt6tmdP+0Y3qHvAvzJCQ+JQM5rSqZbVyrJARlGpA==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-openbsd-x64@4.68.8':
     resolution: {integrity: sha512-Umklz+QSGwKWQVlVrsMJrwFx1oNRYHgrxSGiZM8pJCMpzWnMDMinDhPILf0BvRXfA1QOArsDcs+AE7Jd6dQxvA==}
@@ -1355,8 +1368,8 @@ packages:
   '@types/yargs@17.0.24':
     resolution: {integrity: sha512-6i0aC7jV6QzQB8ne1joVZ0eSFIstHsCrobmOtghM11yGlH0j43FKL2UhWdELkyps0zuf7qVTUVCCR+tgSlyLLw==}
 
-  '@vercel/board@0.86.0':
-    resolution: {integrity: sha512-USU2/aMmAjBRlbsmr1XZAYa0zURFHUdHoOBK8kR7yCZB58pWmYBmMuy+OFguBZXMinFfRcfCo0DgwqEHm7b8+A==}
+  '@vercel/board@0.87.1':
+    resolution: {integrity: sha512-wM2jvWco5j85qWLjTgWYBEHWWCSbB84X68UOXf/FTA5pOpG/7ZOIZQIR4FzWEE/RI4M/O0OZAliz8RIzjYgnkg==}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -1386,16 +1399,16 @@ packages:
       pg:
         optional: true
 
-  '@vercel/cli-config@0.3.1':
-    resolution: {integrity: sha512-sISbygqlFXYb8qfPu/+2Cf/A8IjrlAuZePdag3EDQr2PRA455s7UZtl9Ro674CWsB/saBRmz3jEkw0YsQs8OoQ==}
+  '@vercel/cli-config@0.6.1':
+    resolution: {integrity: sha512-2hW9CjHi0Ry+94F6BKIqVJg3s5X9Pe80AOHns3lNHaM3R/GLh5xVsOi0sY2uo97Vd6F50OmKaYKYt12BdMF5Ww==}
 
-  '@vercel/cli-exec@1.0.1':
-    resolution: {integrity: sha512-g9XerViJ/paZujufXYcu5XYI2vU2rtB4sgdpjUHde5RnOkdmpu0ngH46LCFGHoPXO/C+qDPSczIHIRN+8Q2YKQ==}
-    engines: {node: '>= 18'}
+  '@vercel/cli-exec@2.0.2':
+    resolution: {integrity: sha512-aHF6cO0yruJlX3qAQ3PvPMmOE089gIeWCMFmfqSXOpFPtBaHkh8Tdf2+k7dFDW8qzjWNpG9i7vFNrsYO2m8ywA==}
+    engines: {node: '>= 22'}
 
-  '@vercel/oidc@3.8.10':
-    resolution: {integrity: sha512-sPw1kIfQEA6/2dB+zlAJHnhhNBRJ8t/t4HfFvKO+g0EPBA7NbCKyGovuhgAV6Mnl865ka7HqCEguIy596czdAw==}
-    engines: {node: '>= 20'}
+  '@vercel/oidc@6.0.3':
+    resolution: {integrity: sha512-fZ1vuZwhE7QKQgMJyyS4gb/cE8nWrQx1GdANKe6IoflYa0LwzC6PvUW2F3tWQkWMgKoEQ31ouZP6ZugBhKVsaA==}
+    engines: {node: '>= 22'}
 
   '@vitest/expect@4.1.12':
     resolution: {integrity: sha512-vFlTt+YEu9WBpNjdGayNmlMVzrWPi1+sv853/7t2FU7hpO5gAFBKHzQmkCq5Xjpr+evegF2994LQT3hF3mRlqQ==}
@@ -1714,9 +1727,6 @@ packages:
 
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
-
-  jose@5.10.0:
-    resolution: {integrity: sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==}
 
   jose@6.2.18:
     resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
@@ -2294,9 +2304,9 @@ packages:
       utf-8-validate:
         optional: true
 
-  xdg-app-paths@5.5.1:
-    resolution: {integrity: sha512-hI3flOB4PLZIy5prbtTpirobtPE2ZtZ52szO+2mM9Efp6ErM398La+C1lIpNWDfNoQk+6Lsi6nMcCwVB7pxeMQ==}
-    engines: {node: '>= 6.0'}
+  xdg-app-paths@5.1.0:
+    resolution: {integrity: sha512-RAQ3WkPf4KTU1A8RtFx3gWywzVKe00tfOPFfl2NDGqbIFENQO4kqAJp7mhQjNj/33W5x5hiWWUdyfPq/5SU3QA==}
+    engines: {node: '>=6'}
 
   xdg-portable@7.3.0:
     resolution: {integrity: sha512-sqMMuL1rc0FmMBOzCpd0yuy9trqF2yTTVe+E9ogwCSWQCdDEtQUwrZPT6AxqtsFGRNxycgncbP/xmOOSPw5ZUw==}
@@ -2307,9 +2317,6 @@ packages:
 
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
-
-  zod@4.1.11:
-    resolution: {integrity: sha512-WPsqwxITS2tzx1bzhIKsEs19ABD5vmCVa4xBo2tq/SrV4RNZtfws1EnCWQXM6yh8bD08a1idvkB5MZSBiZsjwg==}
 
   zod@4.4.3:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
@@ -2327,23 +2334,23 @@ snapshots:
 
   '@chat-adapter/catalog@4.45.0': {}
 
-  '@chat-adapter/github@4.45.0(zod@4.6.7)':
+  '@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.45.0(zod@4.6.7)
+      '@chat-adapter/shared': 4.45.0(supports-color@10.2.2)(zod@4.6.7)
       '@octokit/auth-app': 8.3.1
       '@octokit/rest': 22.0.1
-      chat: 4.45.0(zod@4.6.7)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
       - workflow
       - zod
 
-  '@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7)':
+  '@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.45.0(zod@4.6.7)
+      '@chat-adapter/shared': 4.45.0(supports-color@10.2.2)(zod@4.6.7)
       '@linear/sdk': 76.0.0(graphql@17.1.0)
-      chat: 4.45.0(zod@4.6.7)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - graphql
@@ -2351,21 +2358,21 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/shared@4.45.0(zod@4.6.7)':
+  '@chat-adapter/shared@4.45.0(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      chat: 4.45.0(zod@4.6.7)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - supports-color
       - workflow
       - zod
 
-  '@chat-adapter/slack@4.45.0(zod@4.6.7)':
+  '@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      '@chat-adapter/shared': 4.45.0(zod@4.6.7)
-      '@slack/socket-mode': 2.0.7
-      '@slack/web-api': 7.19.0
-      chat: 4.45.0(zod@4.6.7)
+      '@chat-adapter/shared': 4.45.0(supports-color@10.2.2)(zod@4.6.7)
+      '@slack/socket-mode': 2.0.7(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      '@slack/web-api': 7.19.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
       - ai
       - bufferutil
@@ -2375,9 +2382,9 @@ snapshots:
       - workflow
       - zod
 
-  '@chat-adapter/tests@4.45.0(chat@4.45.0(zod@4.6.7))(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)))':
+  '@chat-adapter/tests@4.45.0(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))(vitest@4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)))':
     dependencies:
-      chat: 4.45.0(zod@4.6.7)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
       vitest: 4.1.12(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4))
 
   '@cloudflare/build-output-utils@1.0.1':
@@ -3089,10 +3096,10 @@ snapshots:
     dependencies:
       '@types/node': 24.19.4
 
-  '@slack/socket-mode@2.0.7':
+  '@slack/socket-mode@2.0.7(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)':
     dependencies:
       '@slack/logger': 4.0.1
-      '@slack/web-api': 7.19.0
+      '@slack/web-api': 7.19.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       '@types/node': 24.19.4
       '@types/ws': 8.18.2
       eventemitter3: 5.0.4
@@ -3105,13 +3112,13 @@ snapshots:
 
   '@slack/types@2.22.0': {}
 
-  '@slack/web-api@7.19.0':
+  '@slack/web-api@7.19.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)':
     dependencies:
       '@slack/logger': 4.0.1
       '@slack/types': 2.22.0
       '@types/node': 24.19.4
       '@types/retry': 0.12.0
-      axios: 1.21.1
+      axios: 1.21.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       eventemitter3: 5.0.4
       form-data: 4.0.6
       is-electron: 2.2.2
@@ -3177,31 +3184,30 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@vercel/board@0.86.0(@chat-adapter/github@4.45.0(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(zod@4.6.7))(@chat-adapter/slack@4.45.0(zod@4.6.7))(chat@4.45.0(zod@4.6.7))':
+  '@vercel/board@0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))':
     dependencies:
-      '@vercel/oidc': 3.8.10
+      '@vercel/oidc': 6.0.3
       jose: 6.2.18
       zod: 4.6.7
     optionalDependencies:
-      '@chat-adapter/github': 4.45.0(zod@4.6.7)
-      '@chat-adapter/linear': 4.45.0(graphql@17.1.0)(zod@4.6.7)
-      '@chat-adapter/slack': 4.45.0(zod@4.6.7)
-      chat: 4.45.0(zod@4.6.7)
+      '@chat-adapter/github': 4.45.0(supports-color@10.2.2)(zod@4.6.7)
+      '@chat-adapter/linear': 4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7)
+      '@chat-adapter/slack': 4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7)
+      chat: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
 
-  '@vercel/cli-config@0.3.1':
+  '@vercel/cli-config@0.6.1':
     dependencies:
-      xdg-app-paths: 5.5.1
-      zod: 4.1.11
+      xdg-app-paths: 5.1.0
+      zod: 4.6.7
 
-  '@vercel/cli-exec@1.0.1':
+  '@vercel/cli-exec@2.0.2':
     dependencies:
       execa: 5.1.1
 
-  '@vercel/oidc@3.8.10':
+  '@vercel/oidc@6.0.3':
     dependencies:
-      '@vercel/cli-config': 0.3.1
-      '@vercel/cli-exec': 1.0.1
-      jose: 5.10.0
+      '@vercel/cli-config': 0.6.1
+      '@vercel/cli-exec': 2.0.2
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -3250,9 +3256,9 @@ snapshots:
     dependencies:
       event-target-shim: 5.0.1
 
-  agent-base@6.0.2:
+  agent-base@6.0.2(supports-color@10.2.2):
     dependencies:
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -3264,11 +3270,11 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.21.1:
+  axios@1.21.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2):
     dependencies:
-      follow-redirects: 1.16.3
+      follow-redirects: 1.16.3(debug@4.4.3(supports-color@10.2.2))
       form-data: 4.0.6
-      https-proxy-agent: 5.0.1
+      https-proxy-agent: 5.0.1(supports-color@10.2.2)
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
@@ -3305,13 +3311,13 @@ snapshots:
 
   character-entities@2.0.2: {}
 
-  chat@4.45.0(zod@4.6.7):
+  chat@4.45.0(supports-color@10.2.2)(zod@4.6.7):
     dependencies:
       '@chat-adapter/catalog': 4.45.0
       '@workflow/serde': 4.1.0-beta.2
       mdast-util-to-string: 4.0.0
-      remark-gfm: 4.0.1
-      remark-parse: 11.0.0
+      remark-gfm: 4.0.1(supports-color@10.2.2)
+      remark-parse: 11.0.0(supports-color@10.2.2)
       remark-stringify: 11.0.0
       remend: 1.5.1
       unified: 11.0.5
@@ -3350,9 +3356,11 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  debug@4.4.3:
+  debug@4.4.3(supports-color@10.2.2):
     dependencies:
       ms: 2.1.3
+    optionalDependencies:
+      supports-color: 10.2.2
 
   decode-named-character-reference@1.3.0:
     dependencies:
@@ -3487,7 +3495,9 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  follow-redirects@1.16.3: {}
+  follow-redirects@1.16.3(debug@4.4.3(supports-color@10.2.2)):
+    optionalDependencies:
+      debug: 4.4.3(supports-color@10.2.2)
 
   form-data-encoder@1.7.2: {}
 
@@ -3543,10 +3553,10 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  https-proxy-agent@5.0.1:
+  https-proxy-agent@5.0.1(supports-color@10.2.2):
     dependencies:
-      agent-base: 6.0.2
-      debug: 4.4.3
+      agent-base: 6.0.2(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -3563,8 +3573,6 @@ snapshots:
   is-stream@2.0.1: {}
 
   isexe@2.0.0: {}
-
-  jose@5.10.0: {}
 
   jose@6.2.18: {}
 
@@ -3589,14 +3597,14 @@ snapshots:
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.1.0
 
-  mdast-util-from-markdown@2.1.0:
+  mdast-util-from-markdown@2.1.0(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
       '@types/unist': 3.0.3
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
       mdast-util-to-string: 4.0.0
-      micromark: 4.0.3
+      micromark: 4.0.3(supports-color@10.2.2)
       micromark-util-decode-numeric-character-reference: 2.0.2
       micromark-util-decode-string: 2.0.1
       micromark-util-normalize-identifier: 2.0.1
@@ -3614,53 +3622,53 @@ snapshots:
       mdast-util-find-and-replace: 3.0.5
       micromark-util-character: 2.1.1
 
-  mdast-util-gfm-footnote@2.1.0:
+  mdast-util-gfm-footnote@2.1.0(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-to-markdown: 2.2.4
       micromark-util-normalize-identifier: 2.0.1
     transitivePeerDependencies:
       - supports-color
 
-  mdast-util-gfm-strikethrough@2.0.1:
+  mdast-util-gfm-strikethrough@2.0.1(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-to-markdown: 2.2.4
     transitivePeerDependencies:
       - supports-color
 
-  mdast-util-gfm-table@2.0.1:
+  mdast-util-gfm-table@2.0.1(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
       markdown-table: 3.1.0
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-to-markdown: 2.2.4
       mdast-util-to-string: 4.0.0
       unist-util-visit: 5.2.0
     transitivePeerDependencies:
       - supports-color
 
-  mdast-util-gfm-task-list-item@2.0.1:
+  mdast-util-gfm-task-list-item@2.0.1(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-to-markdown: 2.2.4
     transitivePeerDependencies:
       - supports-color
 
-  mdast-util-gfm@3.1.0:
+  mdast-util-gfm@3.1.0(supports-color@10.2.2):
     dependencies:
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-gfm-autolink-literal: 2.1.2
-      mdast-util-gfm-footnote: 2.1.0
-      mdast-util-gfm-strikethrough: 2.0.1
-      mdast-util-gfm-table: 2.0.1
-      mdast-util-gfm-task-list-item: 2.0.1
+      mdast-util-gfm-footnote: 2.1.0(supports-color@10.2.2)
+      mdast-util-gfm-strikethrough: 2.0.1(supports-color@10.2.2)
+      mdast-util-gfm-table: 2.0.1(supports-color@10.2.2)
+      mdast-util-gfm-task-list-item: 2.0.1(supports-color@10.2.2)
       mdast-util-to-markdown: 2.2.4
     transitivePeerDependencies:
       - supports-color
@@ -3864,10 +3872,10 @@ snapshots:
 
   micromark-util-types@2.0.3: {}
 
-  micromark@4.0.3:
+  micromark@4.0.3(supports-color@10.2.2):
     dependencies:
       '@types/debug': 4.1.13
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@10.2.2)
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
       micromark-core-commonmark: 2.0.4
@@ -3994,21 +4002,21 @@ snapshots:
 
   proxy-from-env@2.1.0: {}
 
-  remark-gfm@4.0.1:
+  remark-gfm@4.0.1(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
-      mdast-util-gfm: 3.1.0
+      mdast-util-gfm: 3.1.0(supports-color@10.2.2)
       micromark-extension-gfm: 3.0.0
-      remark-parse: 11.0.0
+      remark-parse: 11.0.0(supports-color@10.2.2)
       remark-stringify: 11.0.0
       unified: 11.0.5
     transitivePeerDependencies:
       - supports-color
 
-  remark-parse@11.0.0:
+  remark-parse@11.0.0(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
-      mdast-util-from-markdown: 2.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       micromark-util-types: 2.0.3
       unified: 11.0.5
     transitivePeerDependencies:
@@ -4376,9 +4384,8 @@ snapshots:
 
   ws@8.23.1: {}
 
-  xdg-app-paths@5.5.1:
+  xdg-app-paths@5.1.0:
     dependencies:
-      os-paths: 4.4.0
       xdg-portable: 7.3.0
 
   xdg-portable@7.3.0:
@@ -4397,8 +4404,6 @@ snapshots:
       '@speed-highlight/core': 1.2.24
       cookie: 1.1.1
       youch-core: 0.3.3
-
-  zod@4.1.11: {}
 
   zod@4.4.3: {}
 

@@ -9,8 +9,18 @@ export const MESSAGE_TEXT_MAX = 10_000
 export const CAN_MAX = 4000
 export { ATTACHMENT_BYTES_MAX, DIRECT_UPLOAD_BYTES_MAX, IMPORT_BYTES_MAX } from './files.ts'
 export const ATTACHMENTS_PER_MESSAGE_MAX = 10
-/** The label namespace the board writes itself: `board.task`, a task's state. No caller's write sets or unsets a key under it. */
+/**
+ * The label namespace the board keeps rules for. `board.task`, a task's state, it writes itself. Keys under
+ * `AUTHOR_LABEL_PREFIX` are a message's author's. No caller's write sets or unsets any other key under it.
+ */
 export const RESERVED_LABEL_PREFIX = 'board.'
+/**
+ * Labels under it are their message's author's: a post sets them, and a label write sets or unsets one only as
+ * whoever may edit the message. So what one says is its author's word, as its text is.
+ */
+export const AUTHOR_LABEL_PREFIX = 'board.author.'
+/** Whether a label is its message's author's to write (`AUTHOR_LABEL_PREFIX`). */
+export const isAuthorLabel = (key: string) => key.startsWith(AUTHOR_LABEL_PREFIX)
 /** The label a task's root wears, with its state as the value. */
 export const TASK_LABEL = 'board.task'
 /** How many tasks one task waits for at most, in the log: the local board's limit, which a request's schema leaves to it. */

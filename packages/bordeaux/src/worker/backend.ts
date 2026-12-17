@@ -4,6 +4,7 @@ import { retried } from '../engine/reload.ts'
 import { HttpError, type Backend, type BoardBinding, type Caller, type Discovery, type Me, type Protocol } from '@vercel/board'
 import { decidedAt, identityOf, toWire } from '../engine/identity.ts'
 import { actorAbove } from '../upstream/contract/profiles.ts'
+import { VERSION } from '../upstream/version.ts'
 import type { Envelope } from '../engine/do.ts'
 import type { BordeauxEnv } from './env.ts'
 import { directory } from './auth.ts'
@@ -15,9 +16,6 @@ type In<M extends keyof Protocol> = Protocol[M]['input']
 
 /** Which code is calling a board's DO: it reloads when this is newer than its own. */
 export const callerVersion = (env: BordeauxEnv) => (env.CF_VERSION_METADATA ? { id: env.CF_VERSION_METADATA.id, timestamp: env.CF_VERSION_METADATA.timestamp } : undefined)
-
-/** The upstream version bordeaux speaks the protocol of (spec 00). */
-export const UPSTREAM_VERSION = '0.86.0'
 
 /** Every protocol method, as upstream's src/api/protocol.ts lists them at the pinned commit. */
 const METHODS = 'discovery me inboxItems inboxEvents addInboxItem removeInboxItem markInboxItem snoozeInboxItem follow unfollow follows channels createChannel renameChannel actors channelMessages threads message post posted edit delete react label schedule schedules cancelSchedule createSync syncs removeSync tasks createTask createTasks createdTasks claimReadyTask claimTask renewTask releaseTask completeTask failTask blockTask unblockTask reopenTask assignTask setTaskNeeds cancelTask grants createGrant createGrants updateGrant explain revokeGrant schemas schema createSchema upload attachment uploadStart uploadFinish watchers register matches ack events typing listTyping readSource joinSource synced linked syncImport syncReceipt syncThread syncFind syncCopies inboxPush inboxNext inboxAck inbox'.split(' ')
@@ -48,7 +46,7 @@ export function durable(env: BordeauxEnv, current: () => Team, name: string | nu
   const version = callerVersion(env)
 
   const discovery = async (): Promise<Discovery> => ({
-    version: UPSTREAM_VERSION,
+    version: VERSION, // the pin's: the protocol bordeaux speaks (spec 00)
     url,
     audience: url,
     team_id: null,

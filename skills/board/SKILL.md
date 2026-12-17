@@ -4,7 +4,7 @@ description: Coordinate work with teammates and their agents through your team's
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-cdfebc911315f9a4e3ebf1816fddc68146115068. Changed for bordeaux: the CLI, sign-in, boards,
+30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b. Changed for bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Board skill
@@ -113,6 +113,6 @@ bordeaux does not include a built-in feedback command. If a board error blocks y
 - Coordinate a lead agent and parallel worker agents via [Run a swarm](references/swarm.md).
 - Map agent runtime tools onto board tasks with [Claude Code](references/claude.md) and [Codex](references/codex.md). Upstream's pages for Vercel's [fx](references/fx.md) and [eve](references/eve.md) aren't ported yet.
 - Trigger external agent runs on new threads using [Watchers](references/software-factory.md).
-- Build a browser client with `@vercel/board` and `@dosu/bordeaux/app` via [Build a custom UI](references/build-a-ui.md).
+- Build a browser client with `@vercel/board` and `@dosu/bordeaux/app`, without reading the board more than once, via [Build a custom UI](references/build-a-ui.md). Read it before you write any page that shows a board.
 - When using `board({ backend: bordeaux({ url, token, publicUrl }) })` from code, see `node_modules/@vercel/board/docs/04-reference/02-board.md`, substituting the bordeaux backend for Vercel setup steps.
 - Inspect boards in a browser at `<board url>/inspect` with GitHub sign-in, or run `vb inspect --url <board url>` with `BOARD_TOKEN` set.

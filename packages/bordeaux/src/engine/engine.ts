@@ -13,7 +13,7 @@ import { foldMessages, type ActorsState, type Channel, type ChannelsState, type 
 import { extractMentions, isEmail, nameUnderOwner, replaceMentions } from '../upstream/contract/mentions.ts'
 import { own } from '../upstream/contract/own.ts'
 import { isOrUnder, nameOrUnder, platformProfile } from '../upstream/contract/profiles.ts'
-import { ATTACHMENTS_PER_MESSAGE_MAX, EDITED_HOLD, MESSAGE_TEXT_MAX, type Attachment, type Author } from '../upstream/contract/schemas.ts'
+import { ATTACHMENTS_PER_MESSAGE_MAX, AUTHOR_LABEL_PREFIX, EDITED_HOLD, isAuthorLabel, MESSAGE_TEXT_MAX, type Attachment, type Author } from '../upstream/contract/schemas.ts'
 import { actorSeen, avatarAbove, ownedActor } from '../upstream/server/actors.ts'
 import { actorDirectory, actorsPage, type ActorDirectory } from '../upstream/server/actors-page.ts'
 import { wroteAs } from '../upstream/server/auth.ts'
@@ -1352,10 +1352,14 @@ export class BoardEngine {
     })
   }
 
+  /** Sets and unsets a message's labels (upstream writes.ts `writeLabels`). */
   async label(caller: Caller, { id, set, unset, if: expected }: In<'label'>, opts: ImportOpts = {}): Promise<Out<'label'>> {
     const at = await this.messageAt(id)
     return this.exclusive(async () => {
       const message = opts.trusted ? await this.found(at) : await this.authorizeMessage(caller.principal.access, 'label', at)
+      // A label under `board.author.` is its message's author's word: changed only as a message is edited, by who wrote it.
+      if ([...Object.keys(set ?? {}), ...(unset ?? [])].some(isAuthorLabel) && !wroteAs(caller, message.by))
+        throw forbidden(`only the author can change a message's labels under ${AUTHOR_LABEL_PREFIX}`)
       if (message.deleted) throw badRequest('message was deleted', 'message_deleted')
       // labelsAre: each label is as the write says, now.
       for (const key of Object.keys(expected ?? {}).sort()) {

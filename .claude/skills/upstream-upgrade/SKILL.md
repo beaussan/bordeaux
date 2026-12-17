@@ -110,6 +110,10 @@ On a branch named `upstream/<version>`:
    `packages/create-bordeaux/template/package.json`, and `packages/hosted/package.json`
    (Dosu's hosted Worker), and `PIN` (version and the full
    `$NEW` commit) in `vendor-upstream.mjs`. Run `pnpm install`.
+   pnpm holds back what was published within the last day (`minimumReleaseAge`). When the new
+   release depends on such a package, `pnpm install` adds it at its exact version to
+   `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`. Keep it so the install works, say so in
+   the pull request, and remove any entry there other than `@vercel/board` that is a day old.
 2. Check out the new commit and rerun the script:
 
    ```bash
@@ -219,8 +223,6 @@ git grep -n -e "<old version>" -e "<first 7 of OLD>" -- . ':!spike' ':!pnpm-lock
   (what `bdx` relies on);
 - AGENTS.md's pin, and PARITY.md's, which names the version it compares against;
 - README.md and NOTICE (the commit, and its date in the README);
-- `UPSTREAM_VERSION` in `src/worker/backend.ts`, and tests that name the version
-  (`test/inspect.test.ts`);
 - the Q7 table's header in QUESTIONS.md.
 
 Then the substance. Each change from step 3 that bordeaux now handles updates its spec

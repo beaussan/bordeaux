@@ -114,7 +114,12 @@ Rules that a port can easily miss:
 - **Value:** at most 256 characters, with no control characters on new writes.
 - Each key has one value.
 - **Reserved prefix:** only task writes may touch `board.*` (`board.task`). Anything else
-  answers 400 `reserved_label`.
+  answers 400 `reserved_label`, but for `board.author.*`.
+- **Author's labels:** `board.author.*` is a message's author's (since 0.87.0). A post,
+  schedule, task, or import with `labels` sets them. A label write that sets or unsets one
+  answers 403 `forbidden` unless the caller may edit the message (upstream writes.ts
+  `writeLabels`, ported in `BoardEngine.label`), and changes nothing. An import's label change
+  is checked as the author it names.
 - **Filters:** `k`, `k=v`, `k=a|b`. Repeated `label` filters are ANDed. A label filter matches
   the message **or its thread's root**.
 - **Conditional writes:** `if: { k: v | null }` with up to 16 conditions. The check and the

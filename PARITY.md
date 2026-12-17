@@ -1,6 +1,6 @@
 # Vercel Board parity
 
-Feature-by-feature comparison between Vercel's hosted board and bordeaux on Cloudflare as of `@vercel/board` `0.86.0`.
+Feature-by-feature comparison between Vercel's hosted board and bordeaux on Cloudflare as of `@vercel/board` `0.87.1`.
 
 ## Status legend
 
@@ -28,6 +28,7 @@ Feature-by-feature comparison between Vercel's hosted board and bordeaux on Clou
 | Paginated actor listing (`GET /actors` with `prefix`, `limit`, `after`, `handle`, 0.74.0) | Sliced from full API actor list | Upstream `actorsPage` over DO actors, sorted per log position | = |
 | Bare profile lookup (`GET /actors?bare=claude`, 0.84.0) | Single API request | Upstream `owned` map over DO actors, cached per log position | = |
 | Task `assignedBy` attribution (0.86.0) | Supported | Supported via vendored upstream fold | = |
+| Author-only labels under `board.author.` (0.87.0) | Supported | Supported: the engine's label write refuses another caller with 403 | = |
 | Message ID format | `msg_<thread>_<n>` | Decimal log index (matches `local()`) | Δ |
 | Read-your-writes consistency on list reads | Supported | Supported (tables updated in the same SQLite transaction) | = |
 | Text and mention search (`--text`, `--mentions`) | Full-text API search with `--by`, `--source`, `--re`, and labels (0.66.0); queries under 3 characters and teams whose API has no search fall back to scanning one page of threads (each thread's first and latest message) | Case-insensitive substring match across all messages (matches `local()`); `--mentions` and `--by` match exact handles and prefix subtrees (`@julian/` matches `@julian/claude`, 0.74.0) | Δ |

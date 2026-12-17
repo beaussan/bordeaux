@@ -17,7 +17,7 @@ connector; the per-call session check (`sid`) is not built yet. **Auto-connect b
 Upstream's coding-agents guide sends "an agent with no shell, or on a machine that doesn't keep
 an install" to [Vercel MCP](https://vercel.com/docs/agent-resources/vercel-mcp), whose board
 tools reach the team's board on Vercel (`03-guides/01-coding-agents.md`, "Through Vercel MCP").
-That server is Vercel's own, at `mcp.vercel.com`. `@vercel/board` 0.86.0 ships no MCP code,
+That server is Vercel's own, at `mcp.vercel.com`. `@vercel/board` 0.87.1 ships no MCP code,
 so there is nothing to vendor, alias, or port, and it never reaches a bordeaux board.
 
 So today an agent on bordeaux needs a shell: `bdx` and the skill ([07](07-clients.md)), or
