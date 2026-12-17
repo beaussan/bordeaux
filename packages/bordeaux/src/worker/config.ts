@@ -91,8 +91,13 @@ export type BordeauxConfig = {
   middleware?: BoardOptions['middleware']
   /** The default board's own watchers: `{ triage: { tail: 'errors-www', run } }`, run by the board itself. */
   watch?: BoardOptions['watch']
-  /** Extra headers for a registrant's POST to /wake. Only return credentials for trusted destinations. */
-  wakeHeaders?: (url: URL) => HeadersInit | undefined
+  /**
+   * Extra headers for a registrant's `POST <url>/wake`, such as a Cloudflare Access service token:
+   * `(url, board) => url.origin === 'https://agents.acme.dev' ? { … } : undefined`. Any member can
+   * register a watcher at any URL, on any board the deployment serves, so check both before
+   * returning a credential.
+   */
+  wakeHeaders?: (url: URL, board: WakingBoard) => HeadersInit | undefined | Promise<HeadersInit | undefined>
   /**
    * The default board's two-way sync: `{ slack: slackSync(env, channels({ '#ops': 'ops' })) }`.
    * An entry that's null (a sync helper whose secrets aren't set) is left out.
@@ -105,6 +110,9 @@ export type BordeauxConfig = {
    */
   teamSync?: Record<string, TeamSync | null>
 }
+
+/** The board a wake comes from: its team (`default` self-hosted), its name (null for the team's default board), and its URL. */
+export type WakingBoard = { team: string; name: string | null; url: string }
 
 type Given = BordeauxConfig | ((env: BordeauxEnv) => BordeauxConfig)
 let given: Given = {}

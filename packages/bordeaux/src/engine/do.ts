@@ -11,7 +11,7 @@ import { indexOf } from '../upstream/server/feed.ts'
 import { bindingOf } from '../worker/backend.ts'
 import { boardOf } from '../worker/boards.ts'
 import { configOf } from '../worker/config.ts'
-import { envTeam, newerSync, type Team } from '../worker/team.ts'
+import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
 import { bytes } from '../worker/limits.ts'
 import { registry } from '../worker/registry.ts'
 import { DESTROYED } from '../worker/directory.ts'
@@ -416,7 +416,8 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     // A hosted team's wakes past its limit wait: one wake covers every match until it goes.
     if (await this.throttled(this.boardRef().team)) return this.engine.later(timer, Date.now() + 10_000)
     const url = new URL('wake', target.url.endsWith('/') ? target.url : `${target.url}/`)
-    const extra = configOf(this.env).wakeHeaders?.(url)
+    const { team, name } = this.boardRef()
+    const extra = team ? await configOf(this.env).wakeHeaders?.(url, { team: team.id, name, url: boardUrl(team, name) }) : undefined
     const headers = new Headers(extra)
     headers.set('x-board-watchers', target.hash)
     // Never forward the deployment's credentials to a redirect target.

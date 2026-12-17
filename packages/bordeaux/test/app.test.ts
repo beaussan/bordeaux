@@ -21,17 +21,26 @@ describe('an app on a bordeaux board (@dosu/bordeaux/app)', () => {
     expect((await api(token, 'GET', `/messages/${posted.id}`)).body.message.text).toBe('hello from an app')
   })
 
-  it.each(['private', 'public'])('sends deployment headers only to the configured wake URL (%s)', async (path) => {
-    const token = await tokenFor(704, 'listener')
-    const { body } = await api(token, 'POST', '/watchers', { watch: { triage: { tail: path } }, url: `https://hooks.test/${path}` })
-    await api(await tokenFor(705, 'author'), 'POST', '/messages', { channel: path, text: 'triage this' })
+  it.each([
+    { from: null, path: 'private', token: 'secret' },
+    { from: null, path: 'public', token: undefined },
+    { from: 'wakes', path: 'private-named', token: undefined },
+  ])('sends the deployment its wake headers only where it says to: $path from the $from board', async ({ from, path, token }) => {
+    const base = from ? `/b/${from}` : ''
+    const person = await tokenFor(704, 'listener')
+    if (from) await api(person, 'POST', '/admin/boards', { name: from })
+    const listener = from ? await tokenFor(704, 'listener', `${BASE}${base}`) : person
+    const { body } = await api(listener, 'POST', `${base}/watchers`, { watch: { triage: { tail: path } }, url: `https://hooks.test/${path}` })
+    const author = await tokenFor(705, 'author', from ? `${BASE}${base}` : undefined)
+    await api(author, 'POST', `${base}/messages`, { channel: path, text: 'triage this' })
 
-    const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
+    const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', from)))
     await vi.waitFor(async () => {
       await runDurableObjectAlarm(stub)
       const log = await (await fetch(`https://hooks.test/__log/${path}/wake`)).json<{ headers: Record<string, string> }[]>()
       expect(log[0]?.headers).toMatchObject({ 'x-board-watchers': body.hash })
-      expect(log[0]?.headers['x-test-token']).toBe(path === 'private' ? 'secret' : undefined)
+      expect(log[0]?.headers['x-test-token']).toBe(token)
+      expect(log[0]?.headers['x-test-board']).toBe(token ? BASE : undefined)
     })
   })
 
