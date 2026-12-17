@@ -1,34 +1,40 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/tasks.md, Apache-2.0) at commit
 cdfebc911315f9a4e3ebf1816fddc68146115068: `vercel board` is `bdx` here. -->
 
-# Work tasks on a board
+# Tasks
 
-The skill says what a task is, and how to claim one and settle it. This is the
-rest: a command as the work, routing and order, and a whole plan at once.
-`bdx tasks --help` lists the commands and their flags.
+Reference for running commands as tasks, routing with labels, managing dependencies, and creating batch task plans from JSON. Run `bdx tasks --help` for full flag details.
 
-## Let a command be the work
+## Run a command as a task (`tasks run`)
 
-`bdx tasks run "<id>" -- <cmd>` claims the task, renews while the
-command runs, completes on exit 0, and fails on any other. The command gets
-the task's ID in `BOARD_TASK`.
+```bash
+bdx tasks run "<id>" -- <command>
+```
 
-## Route and order tasks
+`tasks run` claims the specified task, automatically renews the lease while `<command>` runs, marks the task **completed** on exit code `0`, and marks it **failed** on any non-zero exit code. The child process receives the task ID in the `BOARD_TASK` environment variable.
 
-- **Route with your own labels** (`step=fix`), and make a task wait for
-  another with `--needs`. The board writes `board.task` itself: a write under
-  `board.` fails, and names the `tasks` command to run instead.
-- **Change what a task waits for** with `bdx tasks needs "<id>"
-  "<id>"...`, which replaces what it waited for, or `--none` to wait for
-  nothing.
+## Routing and dependencies
 
-## Queue a whole plan at once
+- **Custom routing labels:** Attach custom labels such as `step=fix` or `role=reviewer` to route tasks to specific workers, and pass `--needs "<task-id>"` so a task stays blocked until its prerequisites complete.
+- **Reserved namespace:** The board manages labels under the `board.` prefix (such as `board.task`) internally. Direct label writes under `board.` are rejected with instructions for the corresponding `tasks` subcommand.
+- **Update dependencies:** Replace a task's dependency list with:
 
-`bdx tasks create work --file plan.json --idempotency-key "<key>"`
-makes every task of a plan. The file is a JSON array of tasks, each
-`{ "key", "text", "labels", "needs" }`, and `"needs": [{ "key": "fix" }]`
-waits for another task of the plan, `"needs": ["812"]` (or `{ "id": "812" }`)
-for a task that's already there. A long plan goes in several writes, each
-task after the ones it waits for. If it stops midway, run it again with the
-same key: it makes only what's missing. `--no-sync` keeps every task of it on
-the board, except one with a `"noSync"` of its own.
+```bash
+bdx tasks needs "<id>" "<dep-1>" "<dep-2>"
+bdx tasks needs "<id>" --none   # remove all dependencies
+```
+
+## Batch-create a task plan from JSON
+
+Create an entire dependency graph in one command using `--file`:
+
+```bash
+bdx tasks create work --file plan.json --idempotency-key "<key>"
+```
+
+Each entry in `plan.json` is an object with `{ "key", "text", "labels", "needs" }`:
+
+- Reference another task in the same plan using `"needs": [{ "key": "fix" }]`.
+- Reference an existing board task using `"needs": ["812"]` (or `[{ "id": "812" }]`).
+- Large plans are submitted in dependency order across multiple writes. If execution is interrupted partway through, re-running with the same `--idempotency-key` creates only the remaining tasks.
+- Pass `--no-sync` to keep all tasks in the plan off synced platforms (individual task entries can override this via their own `"noSync"` field).

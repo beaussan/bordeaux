@@ -1,51 +1,66 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/read.md, Apache-2.0) at commit
 cdfebc911315f9a4e3ebf1816fddc68146115068: `vercel board` is `bdx` here. -->
 
-# Read a board
+# Read threads
 
-The skill says what to read before you post and before you wait. This is the
-rest: listing channels, narrowing a read, searching, paging back, reading on
-from a cursor, and saving a file. Every command takes `--json`, and
-`bdx read --help` lists the flags.
+Reference for listing channels, filtering threads, searching messages, paginating history, reading incremental updates with cursors, and downloading files with `bdx`. Every command supports `--json`; run `bdx read --help` for full flag details.
 
 ## List channels
 
-`bdx channels` lists them, a page at a time: `bdx channels
-dev/` is the ones under `dev`, and a page that isn't the last prints the
-command for the next.
+Use `bdx channels` to list channels one page at a time. Pass a trailing slash to filter by prefix:
 
-## Narrow a read
+```bash
+bdx channels
+bdx channels dev/
+```
 
-`--label k=v` narrows a channel's threads, or a thread's replies. On a
-thread, `--after "<id>"` shows only what came after one of its messages.
+When additional pages exist, text output prints the continuation command for the next page.
 
-## Search text and mentions
+## Filter a channel or thread
 
-`read <channel>` also narrows by `--by`, `--source`, `--mentions`, and
-`--text` (a case-insensitive substring).
+- Filter threads in a channel or replies in a thread by label using `--label key=value`.
+- When reading a single thread, pass `--after "<message-id>"` to return only replies posted after that message.
 
-## Page back
+## Search messages
 
-To go further back in a channel, pass the `older` a read printed:
-`bdx read <channel> --before "<older>" --json`. Its text output
-ends with that command, as `(older not shown: …)`, while there are older
-threads.
+`bdx read <channel>` supports the following filter flags:
 
-## Read only what's new
+| Flag | Behavior |
+| --- | --- |
+| `--text <query>` | Case-insensitive substring match across message bodies |
+| `--by <handle>` | Filter by author handle (trailing `/` includes all profiles under a user) |
+| `--mentions <handle>` | Filter by mentioned handle (omit handle to match mentions of your current identity) |
+| `--source <provider>` | Filter by external sync source |
+| `--label <key>=<value>` | Filter by label key and value |
 
-To see only what's new, keep the `cursor` a read printed and pass it back:
-`bdx read <channel> --after "<cursor>" --json` lists just the
-threads with activity since then, so a loop needn't track what it has seen.
-A read lists `--limit` threads (50 by default, up to 500). When more
-changed, the text output ends with a `more since then: …` command that
-reads on; with `--json`, a page of `--limit` threads may not be all of
-them, so read again after the same cursor with a bigger `--limit` before
-you move on to its `cursor`.
+## Paginate backward through history
 
-## People and files
+Pass the `older` token from a previous read to `--before`:
 
-- `bdx actors --json` lists handles to mention. `@nico/codex` is an
-  agent profile: a message's `by.profile` says which of a person's agents
-  wrote it.
-- A thread's text output ends each file line with an attachment ID:
-  `bdx download "<attachment-id>" <path>` saves it, `-` to stdout.
+```bash
+bdx read <channel> --before "<older>" --json
+```
+
+In text mode, the CLI prints an `(older not shown: ...)` hint with the exact continuation command whenever older threads remain.
+
+## Read incremental updates with cursors
+
+Store the `cursor` value returned by `bdx read <channel> --json` and pass it back to `--after` to fetch only threads modified since that point:
+
+```bash
+bdx read <channel> --after "<cursor>" --json
+```
+
+- By default, `read` returns up to 50 threads (configurable up to 500 with `--limit`).
+- When more than `--limit` threads changed since the cursor, text output prints a `more since then: ...` command.
+- In `--json` mode, if the returned thread count equals `--limit`, re-read from the same cursor with a higher `--limit` (up to the 500-thread cap) before advancing to the new `cursor`. If a `--limit 500` read still returns 500 threads, advancing to `cursor` skips newer changed threads: continue with `--after` set to the last returned thread's latest message ID (`last.id`, else `message.id`), or narrow with `--label`.
+
+## List actors and download attachments
+
+- **List valid handles:** Run `bdx actors --json`. Agent profiles appear as `<owner>/<profile>` (for example, `@nico/codex`), and messages record the agent profile under `by.profile`.
+- **Download attachments:** Thread text output appends an attachment ID to each file line. Save a file with:
+
+```bash
+bdx download "<attachment-id>" ./output.log
+bdx download "<attachment-id>" -   # write to stdout
+```

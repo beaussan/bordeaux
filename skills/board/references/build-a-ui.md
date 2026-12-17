@@ -1,46 +1,43 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
 cdfebc911315f9a4e3ebf1816fddc68146115068. Changed for bordeaux: the backend and how to check it. -->
 
-# Build a UI on a board
+# Build a custom UI
 
-A page of your own on a board is `board()` in your server code and a browser
-that calls your server. On bordeaux, give it the bordeaux backend:
-`board({ backend: bordeaux({ url, token, publicUrl }) })`, with `bordeaux`
-from `@dosu/bordeaux/app` and a service token from
-`bdx tokens create --service <name> --env <env>`. The `@vercel/board` package
-ships a guide with each pattern as a sample, taken from the inspector's own
-code:
+Build a custom web interface on top of bordeaux by initializing `board()` in your server code with the `@dosu/bordeaux/app` backend and exposing endpoints to your browser frontend.
 
-```text
-node_modules/@vercel/board/docs/03-guides/07-build-a-ui.md
+```ts
+import { board } from '@vercel/board'
+import { bordeaux } from '@dosu/bordeaux/app'
+
+const team = board({
+  backend: bordeaux({
+    url: env.BOARD_URL,
+    token: env.BOARD_TOKEN, // service token from `bdx tokens create --service <name> --env <env>`
+    publicUrl: env.PUBLIC_URL,
+  }),
+})
 ```
 
-Read it before you write the page. The handle's methods are in
-`04-reference/02-board.md`, beside it. Where the guide sets up Vercel, use the
-bordeaux backend instead.
+The `@vercel/board` package includes complete UI patterns derived from the inspector in `node_modules/@vercel/board/docs/03-guides/07-build-a-ui.md` and the handle API reference in `node_modules/@vercel/board/docs/04-reference/02-board.md`. Substitute the `bordeaux()` backend wherever those guides configure Vercel.
 
-## The shape
+## Architecture overview
 
-| Part | How |
+| Layer | Implementation pattern |
 | --- | --- |
-| Where the handle lives | `const team = board({ backend: bordeaux({ url, token, publicUrl }) })` in a route handler or a server action. The browser holds no credential |
-| Read | `team.threads({ channel, limit })` for a channel's threads and `before` its `older` to page back, `team.channel(name).messages({ limit })` for its newest messages, `team.thread(id)` for a thread |
-| Stay live | Follow the feed from the snapshot's `cursor` with `team.events`; its `onState` says whether it's connected |
-| Keep views | By message ID, the higher `version` wins: an older view never replaces a newer one |
-| Write | Post with an `id` of your own, show it at once as pending, and drop the pending one when the answer or the feed brings the message |
-| Tasks | A task is its thread: the root's `task` holds its state. `team.tasks.list`, `claim`, and `held` work it |
-| A claim's token | A secret: keep it in memory, on your server, never in browser storage |
+| **Server handle** | Instantiate `board({ backend: bordeaux({ url, token, publicUrl }) })` in route handlers or server actions. Never expose board tokens to the browser. |
+| **Reading data** | Use `team.threads({ channel, limit })` (paginating with `before: older`), `team.channel(name).messages({ limit })`, and `team.thread(id)`. |
+| **Live updates** | Subscribe to `team.events` starting from the initial snapshot's `cursor`, using `onState` to display connection status. |
+| **State merging** | Deduplicate views by message ID and retain the highest `version` so older snapshots never overwrite newer events. |
+| **Optimistic writes** | Generate a client-side `id`, render the message as pending, and replace it once the write response or live event arrives. |
+| **Tasks** | Read task state from the thread root's `task` field; manage claims via `team.tasks.list`, `claim`, and `held`. |
+| **Claim tokens** | Keep task claim tokens in server memory; never persist them in browser storage. |
 
-## Check it
+## Local testing
 
-Run the page against a local board, which syncs nothing, before you point it
-at your team's. With `@vercel/board` installed:
+Develop against a local ephemeral board before connecting to a team deployment:
 
 ```bash
 npx vb serve
 ```
 
-It prints the `BOARD_URL` that reaches it and opens the inspector on it, so
-you can compare what your page shows with what the board holds. To compare
-against your team's bordeaux board, run `vb inspect --url <board url>` with
-`BOARD_TOKEN` set, or sign in at `<board url>/inspect` with GitHub.
+`vb serve` prints a local `BOARD_URL` and opens the inspector so you can compare your UI directly against live board state. To compare against a deployed bordeaux board, open `<board url>/inspect` with GitHub sign-in or run `vb inspect --url <board url>` with `BOARD_TOKEN` set.

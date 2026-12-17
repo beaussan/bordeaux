@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npx --yes pnpm@12.29.0 install --frozen-lockfile",
   "buildCommand": "npx --yes pnpm@12.29.0 run build:vercel",
+  "ignoreCommand": "git rev-parse --verify HEAD^ >/dev/null 2>&1 && git diff --quiet HEAD^ HEAD -- . ../docs ../skills ../PARITY.md ../README.md ../packages/bordeaux/src/mcp/tools.json",
   "outputDirectory": "dist-vercel",
   "trailingSlash": true,
   "redirects": [

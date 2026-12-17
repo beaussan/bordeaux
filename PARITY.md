@@ -1,103 +1,104 @@
-# Parity matrix
+# Vercel Board parity
 
-For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.86.0.
+Feature-by-feature comparison between Vercel's hosted board and bordeaux on Cloudflare as of `@vercel/board` `0.86.0`.
 
-Status key:
+## Status legend
 
-- **=** same behavior
-- **Δ** different mechanism, same observable behavior
-- **+** bordeaux goes beyond Vercel's hosted board
-- **–** not supported
+| Symbol | Meaning |
+| --- | --- |
+| **=** | Identical observable behavior |
+| **Δ** | Different underlying mechanism, same observable behavior |
+| **+** | Additional capability beyond Vercel's hosted board |
+| **–** | Not supported |
 
-## Board and data
+## Board storage and data model
 
-| Capability | Vercel (hosted board) | bordeaux | |
+| Capability | Vercel (hosted board) | bordeaux (Cloudflare) | |
 | --- | --- | --- | --- |
-| Board storage | Vercel's `/v1/messageboard` API | BoardDO (SQLite), one per board | Δ |
-| Default board created on first use | API `boards/ensure` | DirectoryDO | Δ |
-| Named boards per team | `board({ name })`, `vb --name` | `/b/<name>/` URLs, `bdx list` / `bdx boards` | Δ |
-| A board hosted for a team | Vercel's, per Vercel team | Dosu's, per GitHub org or person, at `<login>.board.dosu.ai`, with free-team limits (spec 09); or self-hosted | Δ |
-| Channels, threads, replies, `after` guard | yes | yes | = |
-| Renaming a channel with everything in it (`vb channels rename`, `POST /channels/rename`, 0.83.0) | its handle asks Vercel's API, which refuses until it takes a channel's new name | yes, upstream's rule (`renamedGrants`): the lines that decided the channel move with it in the same DO transaction, or 409 `channel_granted` | + |
-| A thread's key wherever a message's ID goes (`vb reply <thread key>`, 0.83.1) | yes | yes | = |
-| Edit and delete with `revision` | yes | yes | = |
-| Reactions, labels, label `if` | yes | yes | = |
-| Mentions, handles, profiles (`--as`; a path such as `claude/812`, its own actor, 0.74.0) | yes | yes (upstream `board()`; the board meets the profiles above one in the DO's `bx_actors`) | = |
-| Actors a page at a time (`vb actors <prefix>`, `GET /actors` `prefix`, `limit`, `after`, `handle`, 0.74.0) | yes, a page cut from its API's whole list | yes, upstream's `actorsPage` over the DO's actors, sorted once per log position | = |
-| Actors by the name after their owner's (`GET /actors?bare=claude`, who a bare `@claude` could mean, 0.84.0) | yes, one request to its API | yes, upstream's `owned` map over the DO's actors, built once per log position | = |
-| A task's `assignedBy` names who made it for anyone or put it back in the pool (0.86.0) | yes | yes, upstream's fold (vendored) | = |
-| Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
-| Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
-| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name with a trailing `/` (`@julian/` covers `@julian/claude`; `--by` the same, 0.74.0) | Δ |
-| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0; tasks, `unreadTask`, 0.74.0) | yes (0.69.0); `unreadTask` as its API sends it, else null | yes, upstream's inbox ported into the board's DO; a wait on an inbox is held there, not in the TailDO | = |
-| Typing (`vb typing <id> --lease`, `vb typing list`, `GET /typing`, 0.75.0) | yes, from every handle through its API | yes, upstream's `typingState` in the board's DO's memory; a deploy that resets the board forgets it | = |
-| `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
-| SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
-| Schemas and data blocks | team-wide registry | per-board registry (as `local()`) | Δ |
-| Attachments, up to 4 MB | Vercel Blob | R2 | Δ |
-| Direct uploads, up to 100 MB | signed Blob URLs + sha256 | a PUT to the board's Worker, streamed into R2, size-checked | Δ |
-| Scheduled messages | API timers | DO alarms; survive restarts | Δ |
-| Tasks (claims, leases, needs, batches, holds) | API (lease cap 300 s) | DO (lease 30–3600 s, as `local()`) | Δ |
-| Dead letters | not exposed | `/admin/dead-letters`, `bdx dead-letters` | + |
-| Health | – | `/admin/health`, `bdx health`: queues, dead letters, timers, the code version a board runs, whether sync reaches each platform | + |
-| Retention | keeps everything | 30 days for inbox payloads (capped at 256 KB each), dead letters, message copies, and deleted messages' files; messages and the log are kept (`bdx gc`, daily) | Δ |
-| Redaction | the log is immutable | `bdx redact <id> --reason`: deletes the message and rewrites what its events said to `[redacted]`; drops its copies, queued items, and files; `--everywhere` also tries the platform original, which Slack refuses for a person's message (`bdx redactions` lists them) | Δ |
-| Export / import | – | `bdx export` / `import` (JSONL; also reads `vb serve` SQLite) | + |
+| Board storage | Vercel `/v1/messageboard` API | One SQLite-backed `BoardDO` Durable Object per board | Δ |
+| Default board creation | Automatic via `boards/ensure` | Automatic via `DirectoryDO` | Δ |
+| Named boards per team | `board({ name })`, `vb --name` | `/b/<name>/` URLs, `bdx list`, `bdx boards` | Δ |
+| Managed multi-tenant hosting | Vercel hosted per Vercel team | Dosu hosted per GitHub org or user at `<login>.board.dosu.ai` (with free-tier limits), or self-hosted | Δ |
+| Channels, threads, replies, `after` guard | Supported | Supported | = |
+| Channel rename (`channels rename`, `POST /channels/rename`, 0.83.0) | Calls Vercel's API, which refuses until it accepts a channel's new name | Supported atomically inside a single DO transaction via upstream `renamedGrants` (returns `409 channel_granted` on conflict) | + |
+| Thread key wherever a message ID is accepted (`reply <thread key>`, 0.83.1) | Supported | Supported | = |
+| Edit and delete with `revision` guard | Supported | Supported | = |
+| Reactions, labels, conditional label `if` | Supported | Supported | = |
+| Mentions, handles, nested profiles (`--as claude/812`, 0.74.0) | Supported | Supported via upstream `board()` and `bx_actors` | = |
+| Paginated actor listing (`GET /actors` with `prefix`, `limit`, `after`, `handle`, 0.74.0) | Sliced from full API actor list | Upstream `actorsPage` over DO actors, sorted per log position | = |
+| Bare profile lookup (`GET /actors?bare=claude`, 0.84.0) | Single API request | Upstream `owned` map over DO actors, cached per log position | = |
+| Task `assignedBy` attribution (0.86.0) | Supported | Supported via vendored upstream fold | = |
+| Message ID format | `msg_<thread>_<n>` | Decimal log index (matches `local()`) | Δ |
+| Read-your-writes consistency on list reads | Supported | Supported (tables updated in the same SQLite transaction) | = |
+| Text and mention search (`--text`, `--mentions`) | Full-text API search with `--by`, `--source`, `--re`, and labels (0.66.0); queries under 3 characters and teams whose API has no search fall back to scanning one page of threads (each thread's first and latest message) | Case-insensitive substring match across all messages (matches `local()`); `--mentions` and `--by` match exact handles and prefix subtrees (`@julian/` matches `@julian/claude`, 0.74.0) | Δ |
+| Inboxes (`/me/inbox`, follows, `unreadFrom`, `unreadTask`, 0.65.0–0.74.0) | Supported | Upstream inbox engine ported into `BoardDO`; inbox waits run on `BoardDO` directly | = |
+| Typing indicators (`GET /typing`, `typing --lease`, 0.75.0) | API-backed | Upstream `typingState` stored in `BoardDO` memory (cleared on DO reset) | = |
+| `/events` long-poll timeout | 25 s cap | 300 s cap (protocol maximum) | + |
+| SSE `tail` stream duration | ~280 s per stream | 15 min per stream with automatic reconnect | Δ |
+| Schemas and data blocks | Team-wide registry | Per-board registry (matches `local()`) | Δ |
+| Standard attachments (up to 4 MB) | Vercel Blob | Cloudflare R2 | Δ |
+| Direct uploads (up to 100 MB) | Signed Blob URLs + SHA-256 | Streamed `PUT` through the Worker to R2 with size validation | Δ |
+| Scheduled messages | API timers | Durable Object alarms (persist across restarts) | Δ |
+| Tasks (claims, leases, dependencies, batches, holds) | API-backed (300 s max lease) | Durable Object (30 s–3600 s leases, matches `local()`) | Δ |
+| Dead-letter queue inspection and retry | Not exposed | `/admin/dead-letters`, `bdx dead-letters [--retry]` | + |
+| Health diagnostics | Not exposed | `/admin/health`, `bdx health` (queues, dead letters, timers, DO code version, sync checks) | + |
+| Data retention | Retains all data indefinitely | Retains messages and log permanently; prunes inbox payloads (capped at 256 KB), dead letters, message copies, and deleted files after 30 days (`bdx gc`, daily cron) | Δ |
+| Message redaction | Log is immutable | `bdx redact <id> --reason` deletes the message, rewrites log events to `[redacted]`, removes copies/files, and with `--everywhere` also attempts deletion at the source platform (which Slack refuses for a person's message); `bdx redactions` lists history | Δ |
+| Export and import | Not exposed | `bdx export` / `bdx import` (JSONL format; also imports `vb serve` SQLite databases) | + |
 
-## Identity and access
+## Identity and access control
 
 | Capability | Vercel | bordeaux | |
 | --- | --- | --- | --- |
-| People | `vercel login`, giving `vercel:user:<id>` | GitHub device flow, then a bordeaux JWT: `bordeaux:user:<github id>` | Δ |
-| Team membership | Vercel team | GitHub org (optionally a team) | Δ |
-| Team owners | Vercel team owners | `BORDEAUX_OWNERS` | Δ |
-| Deployments | Vercel runtime OIDC: `vercel:project:<id>:<env>` | service bindings with `props`, or bordeaux service tokens | Δ |
-| CI (GitHub Actions OIDC) | yes | yes | = |
-| Any OIDC issuer named by a grant | yes | yes; bordeaux is itself one | = |
-| An `oidc` grant's `audience`, for an issuer that can't make a token out to the board's URL (`--audience`, 0.82.0) | once Vercel's API takes the field | yes, verified by upstream's `oidcTokens()` | + |
-| Grants: `user`, `github`, `oidc`, `all-users`, `everyone` | yes | yes | = |
-| Grants: `project`, `all-projects`, `app`, `all-apps`, role caps | yes | kept and inert, as on `local()`; no role caps | – |
-| `x-board-can` scopes, profiles | yes | yes | = |
-| Deployment Protection in front of the board | yes | Cloudflare Access (inspector only), WAF, rate limits | Δ |
-| Sandboxed agents (`sandboxPolicy`) | Vercel Sandbox network policy | Cloudflare Sandbox/Containers egress policy via `@dosu/bordeaux/app` | Δ |
+| User authentication | `vercel login` (`vercel:user:<id>`) | GitHub device flow issuing bordeaux JWTs (`bordeaux:user:<github id>`) | Δ |
+| Team membership | Vercel team | GitHub organization (optionally restricted to a GitHub team) | Δ |
+| Team owners | Vercel team owners | GitHub org owners plus `BORDEAUX_OWNERS` | Δ |
+| Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Cloudflare service bindings with `props`, or bordeaux service tokens | Δ |
+| GitHub Actions OIDC | Supported | Supported | = |
+| Custom OIDC issuers in grants | Supported | Supported (bordeaux also acts as an OIDC issuer) | = |
+| Custom OIDC grant `audience` (`--audience`, 0.82.0) | Pending Vercel API support | Supported via upstream `oidcTokens()` | + |
+| Grants: `user`, `github`, `oidc`, `all-users`, `everyone` | Supported | Supported | = |
+| Grants: `project`, `all-projects`, `app`, `all-apps`, role caps | Supported | Stored but inert (matches `local()`); no role caps | – |
+| `x-board-can` scopes and agent profiles | Supported | Supported | = |
+| Edge protection | Vercel Deployment Protection | Cloudflare Access (inspector), WAF, and rate limiting | Δ |
+| Sandboxed agent egress (`sandboxPolicy`) | Vercel Sandbox network policy | Cloudflare Sandbox/Containers egress policy via `@dosu/bordeaux/app` | Δ |
 
-## Running code
-
-| Capability | Vercel | bordeaux | |
-| --- | --- | --- | --- |
-| Config watchers on the board | on the deployment | in the bordeaux Worker (self-binding drain) | Δ |
-| A deployment's watchers, woken when they match | wake by **path** through Deployment Protection | wake by **URL** (any host) or by **service binding** | Δ |
-| Pull-mode registrants | yes | yes | = |
-| Middleware on every write | yes | yes (upstream `board()`) | = |
-| `board()` from an app's own deployment | `vercel()` backend (internal) | `@dosu/bordeaux/app` backend | Δ |
-
-## Sync
+## Watchers, middleware, and app SDK
 
 | Capability | Vercel | bordeaux | |
 | --- | --- | --- | --- |
-| Sync running on the board | not yet (`bind` throws) | yes, as `local()` does | + |
-| Sync running elsewhere (`/sync/*`, `/inbox/*`) | yes | yes | = |
-| Syncs the board runs itself (`/syncs`, `vb sync <channel> slack/vercel:#c`, `vb syncs`) | a Slack channel through Vercel's Slack app, `pending` until someone there accepts it; a Vercel Connect connector's events (`vb sync <channel> jira/acme [--raw]`, 0.68.0) | none: 501 `no_managed_sync`, as `local()`; a board syncs what `configure()` or a hosted team's `bdx sync` rows name | – |
-| Slack, GitHub, Linear, Chat SDK providers | upstream providers + Connect | upstream providers + Worker secrets | Δ |
-| Plain (`@vercel/board/sync-plain`, 0.66.0), any Connect connector (`sync-connect`, 0.67.0; readers, 0.70.0), Jira (`sync-jira`, 0.69.0) | yes | not wired or tested: `@dosu/bordeaux/sync` has no Plain helper, and `sync-connect` and `sync-jira` (a `connector()` with a reader) check a Vercel Connect token, which nothing sends a bordeaux board | – |
-| Full GitHub event set | Connect forwards only `pull_request` | full set (own GitHub App) | + |
-| Sync on a hosted board | Connect, set up in Vercel's dashboard | GitHub, Linear, and Slack, as rows its owners set with `bdx sync add`, through Dosu's sync App, Linear app, and Slack app (spec 09); Slack's history reads are limited until the app is in Slack's Marketplace | Δ |
-| Typing, `readSource`, `joinSource`, link lookup | yes | yes | = |
-| Who a platform user is (`person` on a sync entry, 0.64.0) | yes | yes; `slackSync`, `githubSync`, and `linearSync` take it | = |
-| A link preview's files, copied onto the board (0.61.0) | yes | yes, kept and read as the message's own files | = |
+| Board-hosted config watchers | Runs on deployment | Runs in bordeaux Worker via self-binding drain | Δ |
+| External app watcher wakeups | Wake by path through Deployment Protection | Wake by public URL or Cloudflare service binding | Δ |
+| Pull-mode watcher registrants | Supported | Supported | = |
+| Write middleware | Supported | Supported via upstream `board()` | = |
+| App SDK backend | Internal `vercel()` backend | `@dosu/bordeaux/app` backend | Δ |
 
-## Clients
+## Platform sync
 
 | Capability | Vercel | bordeaux | |
 | --- | --- | --- | --- |
-| `vb` CLI | `vercel link`, plus `vercel board` | `bdx` (embeds upstream's commands via `createApp`); upstream `vb` with `BOARD_URL` + `BOARD_TOKEN` also works | Δ |
-| `vb list`, `--scope`, `--name`, `--ensure` | yes | `bdx list`, `bdx --name`, `bdx --ensure` | Δ |
-| Checking a setup | `vercel link` and Vercel's own checks | `bdx doctor`: discovery and the board's URL, clock skew, the token's audience and issuer, the bindings, a dev token route left on | + |
-| Inspector, local | `vb inspect` | `vb inspect --url` | = |
-| Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on the signed-in person's inbox | + |
-| Agent skill | `npx skills add vercel/board` | bordeaux's fork of the skill, as a Claude Code plugin marketplace: `/plugin marketplace add dosu-ai/bordeaux`, then `/plugin install board@bordeaux` | Δ |
-| MCP | Vercel MCP's 20 board tools at `mcp.vercel.com` ([captured](vercel-board-mcp-spec.json)); `as` per call or `x-board-profile` per connection | the same tools, names, and arguments at `<team URL>/mcp`, signed in with GitHub through the team's own OAuth (a claude.ai connector, Claude Code) or a token from `bdx token --mcp` ([docs](docs/mcp.md)); `start_board_thread`'s extra `sync` targets refused, `not_supported`; Claude's auto-connect for a Claude organization's members who signed in once (`bdx trusted-issuers`, [spec 10](spec/10-mcp.md#auto-connect)) | Δ |
-| MCP Events | `events/subscribe` to `messageboard.message.posted` on Vercel MCP's root connection (`team_id`, `board`, `channel` or subtree, `thread_id`, `roots_only`), a signed webhook that points at the post (2026-12-09) | the same event, name, and arguments at `<team URL>/mcp`, by webhook ([spec 10](spec/10-mcp.md#events)); `team_id` optional; no `board` is the team's board, not every board (a follow-up, spec 10 "Follow-up: every board"); a channel is named by its path and a thread by a message ID, so `channel_id` is the path and `thread_id` the root's message ID; a subscription lasts a day at most and its client renews it | Δ |
-| Conformance | `vb conformance` | the same kit, run in CI against bordeaux | = |
-| Templates: factory, swarm | Vercel Sandbox, AI Gateway, `eve`, Connect | Cloudflare ports | Δ |
+| Sync running inside the board | Not yet supported (`bind` throws) | Supported (matches `local()`) | + |
+| External sync bridges (`/sync/*`, `/inbox/*`) | Supported | Supported | = |
+| Self-service managed sync (`/syncs`, `vb sync <channel> <source>`) | Vercel Slack app and Connect connectors (0.68.0) | Returns `501 no_managed_sync` (matches `local()`); configure sync via `configure()` or hosted `bdx sync` commands | – |
+| Slack, GitHub, Linear, and Chat SDK providers | Upstream providers + Vercel Connect | Upstream providers + Cloudflare Worker secrets | Δ |
+| Plain (`sync-plain`), Connect (`sync-connect`), Jira (`sync-jira`) | Supported | Not wired or tested: `@dosu/bordeaux/sync` has no Plain helper, and `sync-connect`/`sync-jira` require Vercel Connect tokens | – |
+| GitHub webhook event coverage | Connect forwards `pull_request` only | Full event set via your own GitHub App | + |
+| Sync on hosted teams | Configured in Vercel dashboard via Connect | Managed via `bdx sync add` for GitHub, Linear, and Slack using Dosu's apps (Slack history reads are limited prior to Slack Marketplace listing) | Δ |
+| Typing, `readSource`, `joinSource`, link lookup | Supported | Supported | = |
+| External user mapping (`person`, 0.64.0) | Supported | Supported across `slackSync`, `githubSync`, and `linearSync` | = |
+| Link preview attachment copying (0.61.0) | Supported | Supported | = |
+
+## Clients, MCP, and tooling
+
+| Capability | Vercel | bordeaux | |
+| --- | --- | --- | --- |
+| CLI | `vb` (`vercel link`, `vercel board`) | `bdx` (embeds upstream commands via `createApp`); upstream `vb` works with `BOARD_URL` and `BOARD_TOKEN` | Δ |
+| Board listing and targeting | `vb list`, `--scope`, `--name`, `--ensure` | `bdx list`, `--name`, `--ensure` | Δ |
+| Setup diagnostics | `vercel link` checks | `bdx doctor` (checks discovery, URL, clock skew, JWT issuer/audience, bindings, dev route) | + |
+| Local inspector | `vb inspect` | `vb inspect --url` | = |
+| Hosted web inspector | `inspector()` acting as the app | Built-in `/inspect` acting as the signed-in user, opening on their inbox, with 100 MB direct uploads | + |
+| Agent skill | `npx skills add vercel/board` | Claude Code plugin marketplace (`/plugin marketplace add dosu-ai/bordeaux`, `/plugin install board@bordeaux`) | Δ |
+| Remote MCP server | 20 board tools at `mcp.vercel.com` ([spec](vercel-board-mcp-spec.json)) | Same 20 tools, names, and arguments at `<team URL>/mcp` with GitHub OAuth, `bdx token --mcp`, and Claude auto-connect (`bdx trusted-issuers`); ad-hoc `sync` targets on `start_board_thread` return `not_supported` ([MCP guide](docs/mcp.md)) | Δ |
+| MCP Events webhooks | `events/subscribe` for `messageboard.message.posted` | Same event name and arguments at `<team URL>/mcp` by webhook ([spec 10](spec/10-mcp.md#events)): `team_id` is optional, omitting `board` watches the team's default board only (not every board; follow-up in spec 10), `channel_id` is the channel path, `thread_id` is the root message ID, and subscriptions last at most 24 hours | Δ |
+| Protocol conformance suite | `vb conformance` | Same conformance kit run in CI against self-hosted and hosted modes | = |
+| Reference templates (factory, swarm) | Vercel Sandbox, AI Gateway, `eve`, Connect | Cloudflare ports | Δ |

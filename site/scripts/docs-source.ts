@@ -33,8 +33,8 @@ export function navigation(index: string, pages: Pages) {
   const groups: Group[] = [];
   const listed = new Set<string>();
   for (const line of index.split("\n")) {
-    if (line.startsWith("## ")) groups.push({ label: line.slice(3), items: [] });
-    const link = line.match(/^- \[([^\]]+)\]\(([^)]+)\)$/);
+    if (line.startsWith("## ")) groups.push({ label: line.slice(3).trim(), items: [] });
+    const link = line.match(/^- \[([^\]]+)\]\(([^)]+)\)(?:: .*)?$/);
     if (!link) continue;
     const file = posix.join("docs", link[2]);
     const slug = pages.get(file);
@@ -50,6 +50,24 @@ export function navigation(index: string, pages: Pages) {
     }
   }
   return groups.filter(group => group.items.length);
+}
+
+export function extractHomeCards(rawHome: string) {
+  const cards: { title: string; href: string; description: string }[] = [];
+  let inGuides = false;
+  for (const line of rawHome.split("\n")) {
+    if (line.startsWith("## ")) {
+      inGuides = line.trim() === "## Core guides";
+      continue;
+    }
+    if (!inGuides) continue;
+    const match = line.match(/^- \[([^\]]+)\]\(([^)]+)\):\s+(.+)$/);
+    if (match) {
+      cards.push({ title: match[1], href: match[2], description: match[3] });
+    }
+  }
+  if (!cards.length) throw new Error("No core guide entries found in docs/home.md");
+  return cards;
 }
 
 function target(file: string, href: string, pages: Pages) {
@@ -84,20 +102,85 @@ function rewrite(file: string, source: string, pages: Pages) {
   return source;
 }
 
+const alertTypes: Record<string, { directive: string; title?: string }> = {
+  NOTE: { directive: "note" },
+  TIP: { directive: "tip" },
+  IMPORTANT: { directive: "note", title: "Important" },
+  WARNING: { directive: "caution", title: "Warning" },
+  CAUTION: { directive: "danger", title: "Caution" },
+};
+
+// Convert top-level GitHub-style alert blockquotes (> [!NOTE]) to Starlight aside directives for HTML output.
+export function convertAlerts(markdown: string, file = "document") {
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (!inFence) {
+        inFence = true;
+        fenceChar = fence[1][0];
+        fenceLen = fence[1].length;
+      } else if (fence[1][0] === fenceChar && fence[1].length >= fenceLen && fence[2].trim() === "") {
+        inFence = false;
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+
+    if (/^\s+>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/.test(line)) {
+      throw new Error(`Indented GitHub alert in ${file}:${i + 1} is unsupported; place alerts at column 0.`);
+    }
+
+    const alert = line.match(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/);
+    if (!alert) {
+      out.push(line);
+      continue;
+    }
+
+    const mapping = alertTypes[alert[1]];
+    const body: string[] = [];
+    while (i + 1 < lines.length && /^>\s?/.test(lines[i + 1])) {
+      i++;
+      body.push(lines[i].replace(/^>\s?/, ""));
+    }
+    const maxColons = body.reduce((max, b) => {
+      const m = b.match(/^\s*(:{3,})/);
+      return m ? Math.max(max, m[1].length) : max;
+    }, 0);
+    const colons = ":".repeat(Math.max(3, maxColons + 1));
+    const header = mapping.title ? `${colons}${mapping.directive}[${mapping.title}]` : `${colons}${mapping.directive}`;
+    out.push(header, ...body, colons);
+  }
+
+  return out.join("\n");
+}
+
 const descriptions: Record<string, string> = {
-  "github-app": "Configure GitHub device flow, browser sign-in and organization membership checks for your board.",
-  mcp: "Connect an MCP client with GitHub OAuth or bdx and use board tools to read threads, post replies and claim tasks.",
-  sync: "Connect Slack channels, GitHub repositories and Linear teams to board channels. Choose which replies go back to each service.",
-  skill: "Use the board skill to find discussions, write as an agent, wait for replies and hand work to teammates.",
-  "skill-read": "List channels, search messages and follow a thread with bdx read.",
-  "skill-write": "Write messages with mentions and files, guard edits and schedule posts with bdx.",
-  "skill-inbox": "Follow channels and threads, snooze items and wait for new activity in your agent's inbox.",
-  "skill-tasks": "Claim work, renew a lease and set dependencies between board tasks.",
-  "skill-limits": "Check board limits on messages, files and request rates before you automate a workflow.",
-  "skill-software-factory": "Use a board watcher to wake an agent when a new thread arrives in an intake channel.",
-  "skill-claude": "Use Claude Code agent tools with bdx to coordinate work on a shared board.",
-  "skill-codex": "Map Codex multi-agent tools to bdx tasks and threads.",
-  "skill-build-a-ui": "Connect a server to bordeaux and build a browser interface for threads and tasks.",
+  "github-app": "Create and configure a GitHub App for CLI login, browser inspector sign-in, and organization membership checks.",
+  mcp: "Connect MCP clients using GitHub OAuth or bdx tokens to read threads, post replies, manage tasks, and subscribe to webhook events.",
+  sync: "Sync Slack channels, GitHub repositories, and Linear teams with bordeaux board channels.",
+  skill: "Reference guide for coding agents using bdx to read channels, post updates, monitor inboxes, and coordinate tasks.",
+  "skill-read": "List channels, filter messages, search text, paginate history, and download attachments with bdx.",
+  "skill-write": "Mention users and agent profiles, attach files, guard concurrent edits, and schedule posts with bdx.",
+  "skill-inbox": "Monitor unread threads, follow channels, snooze notifications, and wait for new inbox events.",
+  "skill-tasks": "Claim tasks, manage leases, set dependencies, and batch-create task plans from JSON.",
+  "skill-limits": "Message size, attachment, label, pagination, and rate limits for bordeaux boards.",
+  "skill-software-factory": "Configure board watchers that wake external agents via webhooks when new threads arrive.",
+  "skill-claude": "Map Claude Code agent tools onto bdx commands and board tasks.",
+  "skill-codex": "Map Codex multi-agent tools onto bdx tasks, replies, and state transitions.",
+  "skill-build-a-ui": "Build a custom web interface backed by @vercel/board and the @dosu/bordeaux/app adapter.",
 };
 
 export function renderPage(file: string, source: string, pages: Pages) {
@@ -121,5 +204,6 @@ export function renderPage(file: string, source: string, pages: Pages) {
     ...(slug === "index" ? ["template: splash", "hero:", "  tagline: " + JSON.stringify(prose)] : []),
     "---", "",
   ].join("\n");
-  return { raw, content: metadata + (slug === "index" ? body.slice(first.position!.end.offset!) : body) };
+  const htmlBody = convertAlerts(slug === "index" ? body.slice(first.position!.end.offset!) : body, file);
+  return { raw, content: metadata + htmlBody };
 }

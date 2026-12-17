@@ -1,0 +1,154 @@
+---
+import DefaultTableOfContents from "@astrojs/starlight/components/TableOfContents.astro";
+---
+
+<DefaultTableOfContents />
+
+<script>
+  const tocRoots = Array.from(document.querySelectorAll<HTMLElement>("starlight-toc, mobile-starlight-toc"));
+
+  if (tocRoots.length > 0) {
+    let lockedHash: string | null = null;
+    let lockSettling = false;
+    let lockedScrollY = window.scrollY;
+    let settleTimer: number | undefined;
+
+    const keepLinkVisible = (link: HTMLAnchorElement) => {
+      const container = link.closest<HTMLElement>(".right-sidebar, .dropdown");
+      if (!container || container.scrollHeight <= container.clientHeight) return;
+      const containerRect = container.getBoundingClientRect();
+      const linkRect = link.getBoundingClientRect();
+      const margin = 24;
+      if (linkRect.top < containerRect.top + margin) {
+        container.scrollTop -= containerRect.top + margin - linkRect.top;
+      } else if (linkRect.bottom > containerRect.bottom - margin) {
+        container.scrollTop += linkRect.bottom - (containerRect.bottom - margin);
+      }
+    };
+
+    const applyCurrentHash = (hash: string) => {
+      for (const toc of tocRoots) {
+        const links = Array.from(toc.querySelectorAll<HTMLAnchorElement>("a[href^='#']"));
+        const target = links.find((link) => link.hash === hash);
+        if (!target) continue;
+        // Update StarlightTOC / MobileStarlightTOC internal state first when upgraded.
+        if ("current" in toc) {
+          try {
+            (toc as unknown as { current: HTMLAnchorElement }).current = target;
+          } catch {
+            // Ignore if custom element has not upgraded yet.
+          }
+        }
+        for (const link of links) {
+          if (link === target) {
+            link.setAttribute("aria-current", "true");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        }
+        const display = toc.querySelector<HTMLElement>(".display-current");
+        if (display) display.textContent = target.textContent;
+        keepLinkVisible(target);
+      }
+    };
+
+    const releaseLock = () => {
+      lockedHash = null;
+      lockSettling = false;
+      clearTimeout(settleTimer);
+    };
+
+    const lockToHash = (hash: string) => {
+      if (!hash) {
+        releaseLock();
+        return;
+      }
+      const matchesAny = tocRoots.some((toc) =>
+        Array.from(toc.querySelectorAll<HTMLAnchorElement>("a[href^='#']")).some((a) => a.hash === hash)
+      );
+      if (!matchesAny) {
+        releaseLock();
+        return;
+      }
+
+      lockedHash = hash;
+      lockSettling = true;
+      applyCurrentHash(hash);
+
+      clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        if (!lockedHash) return;
+        lockSettling = false;
+        lockedScrollY = window.scrollY;
+        applyCurrentHash(lockedHash);
+      }, 200);
+    };
+
+    for (const toc of tocRoots) {
+      toc.addEventListener("click", (event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        const link = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[href^='#']");
+        if (link && link.hash) {
+          lockToHash(link.hash);
+        }
+      });
+
+      // Prevent Starlight's IntersectionObserver from overwriting an explicit click/hash selection
+      // on short pages where the target heading cannot scroll into the top intersection band.
+      // The observer terminates cleanly because applyCurrentHash only runs when active.hash !== lockedHash.
+      const observer = new MutationObserver(() => {
+        const active = toc.querySelector<HTMLAnchorElement>('a[aria-current="true"]');
+        if (lockedHash) {
+          if (!active || active.hash !== lockedHash) {
+            applyCurrentHash(lockedHash);
+          }
+          return;
+        }
+        if (active) {
+          keepLinkVisible(active);
+        }
+      });
+      observer.observe(toc, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+    }
+
+    window.addEventListener("hashchange", () => {
+      lockToHash(window.location.hash);
+    });
+
+    // Release the click lock immediately on deliberate user scroll input (even during the settle window).
+    const scrollKeys = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
+    window.addEventListener("wheel", releaseLock, { passive: true });
+    window.addEventListener("touchmove", releaseLock, { passive: true });
+    window.addEventListener("keydown", (event) => {
+      if (!lockedHash || !scrollKeys.has(event.key)) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      releaseLock();
+    });
+
+    // Also release if programmatic or scrollbar dragging moves away after the hash jump settles.
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!lockedHash || lockSettling) return;
+        if (Math.abs(window.scrollY - lockedScrollY) > 16) {
+          releaseLock();
+        }
+      },
+      { passive: true }
+    );
+
+    if (window.location.hash) {
+      lockToHash(window.location.hash);
+    }
+  }
+</script>

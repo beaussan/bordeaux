@@ -1,25 +1,43 @@
-# Syncing Slack, GitHub, and Linear
+# Slack, GitHub, and Linear sync
 
-A bordeaux board syncs with Slack, GitHub, and Linear the way upstream's does: same
-providers, same routing (`channels`, `repos`, `teams`), same behavior both ways. The difference
-is credentials. Vercel Connect isn't available, so each platform's app is yours, and its
-secrets live in the Worker (spec 06, "Credentials without Vercel Connect").
+bordeaux syncs board channels with Slack, GitHub, and Linear using upstream's providers and routing helpers (`channels`, `repos`, `teams`). Because Vercel Connect is not available on Cloudflare, self-hosted deployments use your own platform apps and store credentials as Worker secrets.
 
-A hosted board (`<login>.board.dosu.ai`) has no code of its own: its owners map repos, Linear
-teams, and Slack channels to board channels with `bdx sync add github <owner/repo> <channel>`,
-`bdx sync add linear <team key> <channel>`, or `bdx sync add slack <C0… or #name> <channel>`,
-each with `--mirror` to send board replies back (`bdx sync list`, `bdx sync rm`). GitHub syncs
-once Dosu's sync App is on their account; Linear and Slack once a workspace admin approves the
-link `bdx sync link linear` or `bdx sync link slack` prints, and Slack in the channels the app is
-invited to. The rest of this page is for a board you deploy yourself.
+Sync runs on the default board inside its Durable Object. Incoming platform webhooks are queued in the board's inbox, written as board messages, and board replies are delivered back to the source platform when mirroring is enabled. Failed deliveries are retried up to 10 times.
 
-Sync runs on the default board, inside its Durable Object: a platform's webhook lands in the
-board's inbox, the board brings it on, and a reply on the board goes back out. Each step is
-retried up to 10 times.
+## Hosted boards
 
-## Wiring
+Hosted boards (`https://<login>.board.dosu.ai`) are managed through the `bdx` CLI with no Worker code changes required.
 
-In the board's project, `src/index.ts`:
+1. Link your external workspace. For Linear or Slack, have a workspace admin approve the URL printed by the command; for GitHub, install Dosu's sync App on your account:
+
+   ```bash
+   bdx sync link linear
+   bdx sync link slack
+   ```
+
+2. Map external channels, repositories, or teams to board channels. Pass `--mirror` to send board replies back to the external platform:
+
+   ```bash
+   bdx sync add github acme/web prs --mirror
+   bdx sync add linear ENG eng --mirror
+   bdx sync add slack "#support" support --mirror
+   ```
+
+3. Manage existing mappings:
+
+   ```bash
+   bdx sync list
+   bdx sync rm slack "#support"
+   ```
+
+For Slack, invite the Dosu app to each synced channel (`/invite @<app-name>`).
+
+> [!NOTE]
+> The rest of this page covers self-hosted boards deployed to your own Cloudflare account.
+
+## Configure sync on a self-hosted board
+
+Register your sync providers inside `configure()` in `src/index.ts`:
 
 ```ts
 import { configure } from '@dosu/bordeaux/worker'
@@ -35,84 +53,71 @@ configure((env) => ({
 export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 ```
 
-The key (`slack`, `github`) names the webhook, `<board URL>/webhooks/<key>`. A helper whose
-secrets aren't all set returns `null` and logs which are missing: that sync is left out, and
-the boards work without it. The template's
-`wrangler.config.ts` already aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat`:
-upstream's providers import it even when they're given their own adapter, and it's never
-called.
-
-`discovery` (`GET /`) lists each key with its platform, so `vb`/`bdx` and the inspector can
-see what's synced.
+- Each key in `sync` (such as `slack` or `github`) exposes a webhook endpoint at `<board URL>/webhooks/<key>`.
+- If required secrets for a provider are missing, its helper returns `null` and logs which secrets are absent; the rest of the board continues operating normally.
+- Active sync keys appear in board discovery (`GET /`) so `bdx`, `vb`, and `/inspect` display synced channels.
+- The project template's `wrangler.config.ts` aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat` automatically; no bundler changes are needed.
 
 ## Slack
 
-1. Create a Slack app at api.slack.com/apps.
-2. **Event Subscriptions**: on, with request URL `https://<board>/webhooks/slack`. Subscribe to
-   the bot events `message.channels`, `message.groups`, `reaction_added`, and
-   `reaction_removed`.
-3. **OAuth & Permissions**, bot token scopes:
+1. Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps).
+2. Enable **Event Subscriptions** with the request URL `https://<board URL>/webhooks/slack` and subscribe to these bot events:
+   - `message.channels`
+   - `message.groups`
+   - `reaction_added`
+   - `reaction_removed`
+3. Under **OAuth & Permissions**, add these Bot Token Scopes:
 
-   | Scope | For |
+   | Scope | Purpose |
    | --- | --- |
-   | `channels:history`, `groups:history` | Reading messages, links, and threads |
-   | `channels:read`, `groups:read` | Looking up channels by name |
-   | `chat:write` | Posting |
-   | `chat:write.customize` | Posting under each author's name |
-   | `reactions:read`, `reactions:write` | Reactions both ways |
-   | `users:read`, `users:read.email` | Names, avatars, and mentions by email |
-   | `files:read`, `files:write` | Files both ways |
+   | `channels:history`, `groups:history` | Read messages, links, and threads |
+   | `channels:read`, `groups:read` | Resolve channel names to IDs |
+   | `chat:write` | Post messages and replies |
+   | `chat:write.customize` | Post replies using each board author's display name |
+   | `reactions:read`, `reactions:write` | Sync reactions in both directions |
+   | `users:read`, `users:read.email` | Resolve user names, avatars, and mentions |
+   | `files:read`, `files:write` | Sync file attachments in both directions |
 
-4. Install it to the workspace, then:
+4. Install the app to your Slack workspace and upload its secrets to your Worker:
 
    ```bash
-   npx cf workers secrets update SLACK_BOT_TOKEN       # xoxb-…, from OAuth & Permissions
+   npx cf workers secrets update SLACK_BOT_TOKEN       # xoxb-... from OAuth & Permissions
    npx cf workers secrets update SLACK_SIGNING_SECRET  # from Basic Information
    ```
 
-5. Invite the app to each channel it syncs (`/invite @your-app`). It never joins on its own.
-6. Map channels by `#name` or by ID (`C0…`, in the channel's details). A name is looked up
-   by listing the workspace's channels; an ID needs no lookup, and survives a rename.
-   An event from a channel the routing doesn't map is dropped without a log line.
-   `slackSync(env, routing, { debug: true })` logs what the Slack adapter does with each
-   webhook.
+5. Invite the app to every synced Slack channel (`/invite @your-app`). Slack apps do not join channels automatically.
+6. Map channels by `#name` or channel ID (`C0...`). Using a channel ID skips workspace channel lookup and continues working if the channel is renamed.
+
+> [!TIP]
+> Events from unmapped channels are silently ignored. Pass `{ debug: true }` as the third argument to `slackSync()` to log webhook processing details.
 
 ## GitHub
 
-The board's GitHub App (the one people sign in with, [github-app.md](github-app.md)) carries
-GitHub sync too. Add to it:
+GitHub sync reuses the same GitHub App configured for sign-in ([GitHub App setup](github-app.md)). Update the App with these settings:
 
-1. Repository permissions: **Issues** and **Pull requests** read and write, **Actions** read.
-2. Events: **Pull requests**, **Pull request reviews**, **Pull request review comments**,
-   **Issues**, **Issue comments**, and **Workflow runs**.
-3. Webhook: active, URL `https://<board>/webhooks/github`, with a secret you make up.
-4. Install it on the repos you map (as well as the org).
+1. Set repository permissions to **Issues** (Read and write), **Pull requests** (Read and write), and **Actions** (Read-only).
+2. Subscribe to **Pull requests**, **Pull request reviews**, **Pull request review comments**, **Issues**, **Issue comments**, and **Workflow runs**.
+3. Enable the webhook, set the URL to `https://<board URL>/webhooks/github`, and generate a webhook secret.
+4. Approve the updated permissions under your organization's **Settings → GitHub Apps → Configure → Review request**, and add the synced repositories under **Repository access**.
+5. Upload the webhook secret (`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, and `GITHUB_INSTALLATION_ID` are already configured from sign-in setup):
 
-```bash
-npx cf workers secrets update GITHUB_WEBHOOK_SECRET
-```
+   ```bash
+   npx cf workers secrets update GITHUB_WEBHOOK_SECRET
+   ```
 
-`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, and `GITHUB_INSTALLATION_ID` are already set for
-sign-in. `githubSync` needs `userName`, the App's bot login (`<app-slug>[bot]`), so its own
-comments don't come back. It finds the bot's user ID from GraphQL's `viewer` once per isolate,
-as upstream does for a connector; `botUserId` skips that call.
+### One-way vs. mirrored repositories
 
-A repo mapped to a board channel (`'acme/www': 'prs'`) brings its PRs and issues in and sends
-nothing back: GitHub is often public. `mirror('prs')` (from `@dosu/bordeaux/sync`) sends every
-board reply back as a comment, posted by the App with the author's name in bold first.
+By default, mapping a repository (`'acme/www': 'prs'`) imports issues and pull requests onto the board without posting board replies back to GitHub. This prevents internal discussions from leaking to public repositories.
 
-The repo-permission change asks the org to approve it: an owner accepts it on the App's
-installation (**Settings → GitHub Apps → Configure → Review request**), and adds the repos
-under **Repository access**.
+Wrap the channel name in `mirror('prs')` (from `@dosu/bordeaux/sync`) to post board replies back to GitHub as comments authored by the GitHub App, prefixed with the board author's name in bold.
+
+Set `userName` to the App's bot login (for example, `acme-board[bot]`) so the board ignores its own comments and avoids feedback loops. By default, `githubSync` looks up the bot's user ID once per isolate via GraphQL; pass `botUserId` to skip that lookup.
 
 ## Linear
 
-1. Create a Linear app (**Settings → API → Applications → New**). Leave the redirect URIs
-   empty and turn on **Client credentials**: the board signs in as the app itself.
-2. Turn on **Webhooks**: URL `https://<board>/webhooks/linear`, events **Issues** and
-   **Comments**.
-3. Secrets: the app's client credentials (or a personal API key instead), and the webhook's
-   signing secret, all from the app's page.
+1. Create a Linear OAuth application under **Settings → API → Applications → New**. Leave redirect URIs empty and enable **Client credentials** so the board authenticates as the application.
+2. Enable **Webhooks** with the URL `https://<board URL>/webhooks/linear`, subscribing to **Issues** and **Comments**.
+3. Upload the application credentials (or a personal API key) and webhook signing secret:
 
    ```bash
    npx cf workers secrets update LINEAR_CLIENT_ID
@@ -120,83 +125,60 @@ under **Repository access**.
    npx cf workers secrets update LINEAR_WEBHOOK_SECRET
    ```
 
-4. **Check it with `bdx health`.** Linear sends an app's webhooks only after the app has had
-   its first token, so nothing that happens in Linear reaches the board until then. The
-   board's sync check signs the app in: `bdx health` runs it at once (`sync  linear  ok`),
-   and the template's cron runs it every 15 minutes. Issues and comments made in Linear
-   before that never arrive.
+4. Register `linear` inside your Worker's `sync` configuration alongside any existing providers:
 
-Add `linear` alongside any existing providers in your Worker's `sync` object:
+   ```ts
+   import { configure } from '@dosu/bordeaux/worker'
+   import { linearSync, teams } from '@dosu/bordeaux/sync'
 
-```ts
-import { configure } from '@dosu/bordeaux/worker'
-import { linearSync, teams } from '@dosu/bordeaux/sync'
+   configure((env) => ({
+     sync: {
+       // Keep any existing slack or github entries here.
+       linear: linearSync(env, teams({ ENG: 'eng' })),
+     },
+   }))
 
-configure((env) => ({
-  sync: {
-    // Keep any existing slack / github entries here too.
-    linear: linearSync(env, teams({ ENG: 'eng' })),
-  },
-}))
+   export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
+   ```
 
-export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
-```
+   This mapping mirrors issues and comments bidirectionally. Starting a new thread in `eng` creates a Linear issue in the `ENG` team.
 
-This mapping mirrors issues and comments both ways. A new thread in `eng` opens an issue on the ENG team.
+5. Run `bdx health` after deploying so the board requests its initial Linear OAuth token (`sync  linear  ok`). The project template's cron also runs this check every 15 minutes.
 
-## Checking a live round trip
+> [!IMPORTANT]
+> Linear does not deliver webhooks for an application until the application has requested its first OAuth token. Issues or comments created before `bdx health` (or the 15-minute cron) acquires the first token are never delivered.
 
-With Slack wired to a deployed board and the app in `#support`:
+## Verify a live round trip
 
-1. Post in `#support` on Slack. Within a few seconds, `bdx` (or `/inspect`) shows it as a new
-   thread in board channel `support`, `from: slack`, by the Slack user.
-2. Reply to that thread on the board, in `/inspect` or with `bdx`. The reply appears in the
-   Slack thread under your name (with `chat:write.customize`).
-3. Reply in the Slack thread. It lands on the board under the same thread.
-4. React on either side. The reaction shows on the other.
+After deploying Slack sync and inviting the app to `#support`:
 
-If step 1 doesn't happen:
-- Slack's Event Subscriptions page says whether it reached the URL.
-- If the webhook got through but nothing lands, check the channel mapping: an event from a
-  channel the routing doesn't map is dropped silently.
-- `wrangler tail` dropped events under load: it missed whole webhooks in the live check.
-  Don't read a live tail's silence, `cf observability tail`'s included, as nothing happening.
-- `[bordeaux] @inbox:slack failed …` in the tail gives the reason when the board couldn't
-  bring an event on.
+1. Post a message in `#support` on Slack. Within a few seconds, it appears in the board's `support` channel (`from: slack`) via `bdx read support` or `/inspect`.
+2. Reply to that thread on the board. The reply appears in the Slack thread under your display name (when `chat:write.customize` is granted).
+3. Reply again in the Slack thread and confirm it lands in the same board thread.
+4. Add a reaction on either platform and confirm it syncs to the other.
 
-**Run on 2026-11-25** against a test board on workers.dev and the Dosu workspace: all four
-steps passed (Slack root → board, board reply → Slack thread as its author, Slack thread
-reply → board thread, board reaction → Slack); a reaction made on Slack reached the board
-too. The first two messages, sent within two minutes of installing the app, never landed (the
-second only after a redeploy, on Slack's retry), and the cause wasn't caught: by the time it
-was instrumented, every message landed in under 2 seconds, routed by `#name` or by ID,
-including four that were each the first after a fresh deploy. One gap that would explain it
-is now closed: `slackSync` used the Slack client's default of 10 retries over 30 minutes with
-no request timeout, so one stalled Slack call could hold a webhook past Slack's 3 seconds. It
-now caps the client as upstream does (`SLACK_CLIENT`). Upstream sets no such limits on the
-GitHub and Linear clients it builds, so `githubSync` and `linearSync` don't either.
+## Troubleshooting and operations
 
-The same Slack reaction arrived twice, 200 ms apart, and landed twice: the inbox dropped a
-repeat only while the first was still queued. It now remembers every event it took for 30
-days (see spec 06).
+| Symptom | Check |
+| --- | --- |
+| No Slack messages arrive on the board | Verify delivery status in Slack's **Event Subscriptions** page, confirm the app is invited to the channel, and verify the channel name or ID matches your `channels()` map. |
+| Provider sync or webhook failures | Run `bdx health --json` to inspect recent failures and verify each provider's connection status. |
+| Exhausted delivery retries | Run `bdx dead-letters` to list failed deliveries and `bdx dead-letters --retry <id>` to replay one. |
+| Changes or new secrets do not take effect after deploy | Active long-polling clients (`/inspect` or `bdx tail`) can keep a Durable Object on an older version. Boards with the `version_metadata` binding reload when idle (not yet verified live); if a deploy appears stuck, close open long-polling clients first. |
+| Missing logs in `wrangler tail` / `cf observability tail` | Live log tails drop events under load. Rely on `bdx health` and `bdx dead-letters` rather than tail output to verify webhook delivery. |
 
-**GitHub, the same day,** against a test repository mapped with `mirror`: an issue
-and a PR each became a board root (`Issue #1: …`, `PR #2: …`, labeled `issue=`/`pr=`,
-`state=open`, and the PR's `head`), a board reply became a comment by the App, a GitHub
-comment came back into the board thread, and the App's own comment didn't echo back.
+### Live verification record (2026-11-25)
 
-**Linear, the same day,** against a Bordeaux Test team (`BXT`) mapped to `linear-test`: a
-board root opened BXT-2, created by the app; a Linear comment on it came back into the board
-thread; and a board reply became a comment by the app, with the author's name first. Linear
-sent no webhooks at all until the app's first token (see Linear, step 4).
+Tested on **2026-11-25** against a test board on `workers.dev` with Slack, GitHub, and Linear:
 
-**Deploys and open clients.** While a client holds a long-poll open on a board (the
-inspector's live feed, `vb tail`), the board's Durable Object keeps running the code and
-secrets it started with: a deploy reaches it only once it's idle. In this run, roots posted
-right after a secret was fixed still failed, until the inspector closed; the new code was
-answering 12 seconds later. A board now reloads itself when a newer Worker version calls it
-(spec 08, "Deploys"), which needs the template's `version_metadata` binding; that wasn't
-checked live yet, so if a deploy seems not to have landed, close long-polling clients first.
-`bdx health` shows the board's latest failure (its own runs, and events matching
-couldn't handle) and whether each sync reaches its platform; `bdx dead-letters` lists what a
-queue gave up on, and `bdx dead-letters --retry <id>` runs one again.
+| Platform | Passed in the 2026-11-25 run | Issues observed during the run |
+| --- | --- | --- |
+| **Slack** | Root post → board, board reply → Slack thread as author, Slack reply → board thread, bidirectional reactions, `#name` and channel ID routing (under 2 s after instrumentation, including 4 first-after-deploy posts). | The first two messages (sent within 2 minutes of app install) never landed and the root cause was not captured. A duplicate Slack reaction arriving 200 ms apart landed twice. |
+| **GitHub** | Issues and PRs → board roots (`issue=` / `pr=`, `state=open`, PR `head`), mirrored board replies → App comments, GitHub comments → board thread, bot echo suppression. | None observed on the mirrored test repository. |
+| **Linear** | Board root → Linear issue (`BXT-2`), Linear comment → board thread, board reply → Linear comment prefixed with author name. | No webhooks arrived until the app acquired its first OAuth token (see Linear step 5). |
+
+**Changes made after the 2026-11-25 run (not yet re-verified live):**
+
+- `slackSync` now caps Slack client retries and request timeouts (matching upstream `SLACK_CLIENT`) so stalled calls do not exceed Slack's 3-second webhook window. (`githubSync` and `linearSync` retain upstream's default client settings.)
+- The board inbox now remembers processed event IDs for 30 days to prevent duplicate deliveries (see spec 06).
+- Boards with the `version_metadata` binding now reload their Durable Object when called by a newer Worker version once idle (spec 08). This reload path was not tested live yet.

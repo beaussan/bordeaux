@@ -140,7 +140,7 @@ from [04](04-watchers.md#queue-semantics). The Worker is the queue's own registr
   flag.
 - `chat` and `@chat-adapter/{slack,github,linear}` load on Workers and verify webhook
   signatures (the [spike](../spike/m0/REPORT.md)). Full delivery round trips pass live
-  ([docs/sync.md](../docs/sync.md#checking-a-live-round-trip)).
+  ([docs/sync.md](../docs/sync.md#verify-a-live-round-trip)).
 - **Fallback (decided, Q8; likely unneeded after the spike):** run sync in a **Cloudflare Container**, which runs the full
   Node runtime. It runs upstream `board()` with the `@dosu/bordeaux/app` backend and the sync
   entries, and speaks to the board through the "sync elsewhere" routes (`/sync/*`,
