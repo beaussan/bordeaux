@@ -20,7 +20,7 @@ import { MCP, mcp } from '../mcp/index.ts'
 import { collectAll, GC_CRON, scheduledCheck } from './health.ts'
 export { BoardDO } from '../engine/do.ts'
 export { TailDO } from '../engine/tail.ts'
-export { configure, type BordeauxConfig } from './config.ts'
+export { configure, type BordeauxConfig, type WakingBoard } from './config.ts'
 export { DirectoryDO } from './directory.ts'
 export { RegistryDO } from './registry.ts'
 

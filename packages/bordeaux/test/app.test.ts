@@ -1,7 +1,8 @@
-import { SELF } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test'
 import { board, type BoardEventView } from '@vercel/board'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { bordeaux } from '../src/app/index.ts'
+import { boardKey } from '../src/worker/backend.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
 /** Where the app serves board(): the board wakes `<APP>/wake`. */
@@ -18,6 +19,29 @@ describe('an app on a bordeaux board (@dosu/bordeaux/app)', () => {
     expect(posted).toMatchObject({ channel: 'app-posts', text: 'hello from an app', by: { principal: 'bordeaux:user:701' } })
     expect((await team.thread(posted.id)).message.text).toBe('hello from an app')
     expect((await api(token, 'GET', `/messages/${posted.id}`)).body.message.text).toBe('hello from an app')
+  })
+
+  it.each([
+    { from: null, path: 'private', token: 'secret' },
+    { from: null, path: 'public', token: undefined },
+    { from: 'wakes', path: 'private-named', token: undefined },
+  ])('sends the deployment its wake headers only where it says to: $path from the $from board', async ({ from, path, token }) => {
+    const base = from ? `/b/${from}` : ''
+    const audience = from ? `${BASE}${base}` : undefined
+    if (from) await api(await tokenFor(704, 'listener'), 'POST', '/admin/boards', { name: from })
+    const listener = await tokenFor(704, 'listener', audience)
+    const { body } = await api(listener, 'POST', `${base}/watchers`, { watch: { triage: { tail: path } }, url: `https://hooks.test/${path}` })
+    const author = await tokenFor(705, 'author', audience)
+    await api(author, 'POST', `${base}/messages`, { channel: path, text: 'triage this' })
+
+    const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', from)))
+    await vi.waitFor(async () => {
+      await runDurableObjectAlarm(stub)
+      const log = await (await fetch(`https://hooks.test/__log/${path}/wake`)).json<{ headers: Record<string, string> }[]>()
+      expect(log[0]?.headers).toMatchObject({ 'x-board-watchers': body.hash })
+      expect(log[0]?.headers['x-test-token']).toBe(token)
+      expect(log[0]?.headers['x-test-board']).toBe(token ? BASE : undefined)
+    })
   })
 
   it('registers its watchers by URL, and a wake-up runs what matched and acks it', async () => {

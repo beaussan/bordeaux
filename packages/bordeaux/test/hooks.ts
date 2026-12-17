@@ -3,7 +3,8 @@
 // `GET https://hooks.test/__log/<path>`. The path's first part says how it answers:
 // `ok` echoes a challenge and takes every delivery, `fail` echoes and then answers 500, `gone`
 // echoes and then answers 410, `deaf` answers 200 to all without echoing, and `loud` echoes the
-// challenge inside a body too big to read.
+// challenge inside a body too big to read. A board's wake (an empty POST to `<path>/wake`) gets
+// the same answers as a delivery.
 const received = new Map<string, { headers: Record<string, string>; body: string }[]>()
 
 export async function hooksAnswer(request: Request): Promise<Response | null> {
@@ -14,7 +15,7 @@ export async function hooksAnswer(request: Request): Promise<Response | null> {
   const log = received.get(url.pathname) ?? received.set(url.pathname, []).get(url.pathname)!
   log.push({ headers: Object.fromEntries(request.headers), body })
   const kind = url.pathname.split('/')[1]
-  const parsed = JSON.parse(body) as { type?: string; challenge?: string }
+  const parsed = JSON.parse(body || '{}') as { type?: string; challenge?: string }
   if (parsed.type === 'verification') {
     if (kind === 'deaf') return new Response('ok')
     return Response.json({ challenge: parsed.challenge, ...(kind === 'loud' ? { padding: 'x'.repeat(8192) } : {}) })

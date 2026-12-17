@@ -9,6 +9,11 @@ export const platform = fakePlatform('chat')
 
 /** The deployment config the tests run with: a watcher that answers anything posted in `ops`, `support` synced with the platform's C1, and Slack from secrets. */
 export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
+  // A credential for hooks.test's private paths, and only on wakes from the default board.
+  wakeHeaders: async (url, board) =>
+    url.origin === 'https://hooks.test' && url.pathname.startsWith('/private') && board.name === null
+      ? { 'x-test-token': 'secret', 'x-test-board': board.url, 'X-Board-Watchers': 'ignored' }
+      : undefined,
   watch: {
     // Outlasts the runner's timeout (300 ms in vitest.config.ts): it still replies once.
     slow: {

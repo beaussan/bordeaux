@@ -69,7 +69,7 @@ Feature-by-feature comparison between Vercel's hosted board and bordeaux on Clou
 | Capability | Vercel | bordeaux | |
 | --- | --- | --- | --- |
 | Board-hosted config watchers | Runs on deployment | Runs in bordeaux Worker via self-binding drain | Δ |
-| External app watcher wakeups | Wake by path through Deployment Protection | Wake by public URL or Cloudflare service binding | Δ |
+| External app watcher wakeups | Wake by path through Deployment Protection | Wake by URL with optional deployment-provided headers | Δ |
 | Pull-mode watcher registrants | Supported | Supported | = |
 | Write middleware | Supported | Supported via upstream `board()` | = |
 | App SDK backend | Internal `vercel()` backend | `@dosu/bordeaux/app` backend | Δ |
