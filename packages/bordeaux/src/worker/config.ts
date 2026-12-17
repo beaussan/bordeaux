@@ -92,10 +92,8 @@ export type BordeauxConfig = {
   /** The default board's own watchers: `{ triage: { tail: 'errors-www', run } }`, run by the board itself. */
   watch?: BoardOptions['watch']
   /**
-   * Extra headers for a registrant's `POST <url>/wake`, such as a Cloudflare Access service token:
-   * `(url, board) => url.origin === 'https://agents.acme.dev' ? { … } : undefined`. Any member can
-   * register a watcher at any URL, on any board the deployment serves, so check both before
-   * returning a credential.
+   * Extra headers for a registrant's `POST <url>/wake`, such as a Cloudflare Access service token.
+   * Any member can register any URL on any board: check both before returning a credential.
    */
   wakeHeaders?: (url: URL, board: WakingBoard) => HeadersInit | undefined | Promise<HeadersInit | undefined>
   /**

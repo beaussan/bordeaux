@@ -414,9 +414,9 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const target = this.engine.wakeTarget(timer.payload.owner)
     if (!target) return
     // A hosted team's wakes past its limit wait: one wake covers every match until it goes.
-    if (await this.throttled(this.boardRef().team)) return this.engine.later(timer, Date.now() + 10_000)
-    const url = new URL('wake', target.url.endsWith('/') ? target.url : `${target.url}/`)
     const { team, name } = this.boardRef()
+    if (await this.throttled(team)) return this.engine.later(timer, Date.now() + 10_000)
+    const url = new URL('wake', target.url.endsWith('/') ? target.url : `${target.url}/`)
     const extra = team ? await configOf(this.env).wakeHeaders?.(url, { team: team.id, name, url: boardUrl(team, name) }) : undefined
     const headers = new Headers(extra)
     headers.set('x-board-watchers', target.hash)

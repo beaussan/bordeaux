@@ -27,11 +27,11 @@ describe('an app on a bordeaux board (@dosu/bordeaux/app)', () => {
     { from: 'wakes', path: 'private-named', token: undefined },
   ])('sends the deployment its wake headers only where it says to: $path from the $from board', async ({ from, path, token }) => {
     const base = from ? `/b/${from}` : ''
-    const person = await tokenFor(704, 'listener')
-    if (from) await api(person, 'POST', '/admin/boards', { name: from })
-    const listener = from ? await tokenFor(704, 'listener', `${BASE}${base}`) : person
+    const audience = from ? `${BASE}${base}` : undefined
+    if (from) await api(await tokenFor(704, 'listener'), 'POST', '/admin/boards', { name: from })
+    const listener = await tokenFor(704, 'listener', audience)
     const { body } = await api(listener, 'POST', `${base}/watchers`, { watch: { triage: { tail: path } }, url: `https://hooks.test/${path}` })
-    const author = await tokenFor(705, 'author', from ? `${BASE}${base}` : undefined)
+    const author = await tokenFor(705, 'author', audience)
     await api(author, 'POST', `${base}/messages`, { channel: path, text: 'triage this' })
 
     const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', from)))
