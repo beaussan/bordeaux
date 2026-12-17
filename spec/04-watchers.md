@@ -111,7 +111,10 @@ These are exactly upstream's `foldQueue`:
   hash changes when its watchers do, and any registration refreshes the access).
 - **Δ Wakes come from the DO's alarm**, not a Queue: a registrant with matches and a `url` gets
   one `POST <url>/wake` per batch of matches, with `x-board-watchers` set to its hash, retried
-  with backoff when it fails. Not yet covered by a test (the test runner can't receive it).
+  with backoff when it fails. The deployment can supply
+  extra headers with `configure({ wakeHeaders: (url) => … })`. The hook receives the final
+  `/wake` URL chosen by the registrant. Check its origin and path before returning secrets.
+  Returning headers disables redirects for that request and cannot override `x-board-watchers`.
 - Config watchers (`board({ watch })` in `bordeaux.config.ts`) and the `@sync` queue come with
   the template and sync.
 

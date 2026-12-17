@@ -14,6 +14,7 @@ export async function hooksAnswer(request: Request): Promise<Response | null> {
   const log = received.get(url.pathname) ?? received.set(url.pathname, []).get(url.pathname)!
   log.push({ headers: Object.fromEntries(request.headers), body })
   const kind = url.pathname.split('/')[1]
+  if (url.pathname.endsWith('/wake') && !body) return new Response(null, { status: 202 })
   const parsed = JSON.parse(body) as { type?: string; challenge?: string }
   if (parsed.type === 'verification') {
     if (kind === 'deaf') return new Response('ok')

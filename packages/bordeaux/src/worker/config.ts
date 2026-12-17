@@ -91,6 +91,8 @@ export type BordeauxConfig = {
   middleware?: BoardOptions['middleware']
   /** The default board's own watchers: `{ triage: { tail: 'errors-www', run } }`, run by the board itself. */
   watch?: BoardOptions['watch']
+  /** Extra headers for a registrant's POST to /wake. Only return credentials for trusted destinations. */
+  wakeHeaders?: (url: URL) => HeadersInit | undefined
   /**
    * The default board's two-way sync: `{ slack: slackSync(env, channels({ '#ops': 'ops' })) }`.
    * An entry that's null (a sync helper whose secrets aren't set) is left out.
