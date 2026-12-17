@@ -1,6 +1,6 @@
 import { SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { VERSION } from '../src/upstream/version.ts'
+import upstream from '@vercel/board/package.json' with { type: 'json' }
 import { api, BASE, tokenFor } from './helpers.ts'
 
 /** The cookies a response sets, as a browser would send them back. */
@@ -31,10 +31,10 @@ describe('the hosted inspector', () => {
     const shell = await html.text()
     expect(shell).toContain('<meta name="inspect-base" content="/inspect">')
     expect(shell).not.toContain('inspect-named')
-    // The script's URL names the pinned version, so a cached app.js of the last pin is never served.
-    expect(shell).toContain(`/app.js?v=${VERSION}"`)
+    // The script's URL names the installed upstream's version, so a cached app.js of the last pin is never served.
+    expect(shell).toContain(`/app.js?v=${upstream.version}"`)
 
-    const app = await SELF.fetch(`${BASE}/inspect/app.js?v=${VERSION}`)
+    const app = await SELF.fetch(`${BASE}/inspect/app.js?v=${upstream.version}`)
     expect(app.status).toBe(200)
     expect(app.headers.get('content-type')).toContain('javascript')
     expect((await app.text()).length).toBeGreaterThan(100_000)
