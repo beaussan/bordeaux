@@ -1,6 +1,6 @@
 {
   "name": "@dosu/create-bordeaux",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Make a bordeaux board: npm create @dosu/bordeaux",
   "license": "Apache-2.0",
   "type": "module",
