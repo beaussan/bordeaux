@@ -23,8 +23,8 @@ type Health = BoardHealth & {
   sync: SyncHealth[]
 }
 
-/** A sign-in to a deployment, and the access tokens it got for each of the team's boards. */
-type Saved = { url: string; login: string; refresh_token: string; tokens?: Record<string, { access_token: string; expires_at: string }> }
+/** A sign-in to a deployment, and the access tokens it got for each of the team's boards; a guest's names the one board it's for (spec 11). */
+type Saved = { url: string; login: string; refresh_token: string; tokens?: Record<string, { access_token: string; expires_at: string }>; guest?: string }
 type Store = { current: string | null; boards: Record<string, Saved> }
 
 const FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'bordeaux', 'credentials.json')
@@ -63,8 +63,9 @@ async function post(url: string, body: unknown): Promise<{ status: number; json:
   return { status: response.status, json: (await response.json().catch(() => ({}))) as Record<string, unknown> }
 }
 
-/** `bdx login <url>`: GitHub's device flow, through the board's broker. */
-async function login(url: string) {
+/** `bdx login <url>`: GitHub's device flow, through the board's broker. A named board's URL signs a guest in to it (spec 11). */
+async function login(board: string) {
+  const url = deploymentOf(board)
   const started = await post(`${url}/auth/device`, {})
   if (started.status !== 200) fail(`${url} can't sign you in: ${started.json.error_description ?? started.status}`)
   const { device_code, user_code, verification_uri, interval = 5, expires_in = 900 } = started.json as { device_code: string; user_code: string; verification_uri: string; interval?: number; expires_in?: number }
@@ -72,7 +73,7 @@ async function login(url: string) {
   let wait = Number(interval)
   for (const deadline = Date.now() + Number(expires_in) * 1000; Date.now() < deadline; ) {
     await new Promise((r) => setTimeout(r, wait * 1000))
-    const polled = await post(`${url}/auth/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code })
+    const polled = await post(`${url}/auth/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, ...(board !== url ? { audience: board } : {}) })
     const { error } = polled.json as { error?: string }
     if (error === 'authorization_pending') continue
     if (error === 'slow_down') {
@@ -80,12 +81,12 @@ async function login(url: string) {
       continue
     }
     if (polled.status !== 200) fail(String(polled.json.error_description ?? error ?? `sign-in failed: ${polled.status}`))
-    const issued = polled.json as { access_token: string; refresh_token: string; expires_at: string; login: string }
+    const issued = polled.json as { access_token: string; refresh_token: string; expires_at: string; login: string; guest?: string }
     const store = load()
-    store.boards[url] = { url, login: issued.login, refresh_token: issued.refresh_token, tokens: { [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
+    store.boards[url] = { url, login: issued.login, refresh_token: issued.refresh_token, tokens: { [board]: { access_token: issued.access_token, expires_at: issued.expires_at } }, ...(issued.guest ? { guest: issued.guest } : {}) }
     store.current = url
     save(store)
-    process.stderr.write(`🍷 Signed in to ${url} as ${issued.login}\n`)
+    process.stderr.write(issued.guest ? `🍷 Signed in to ${issued.guest} as ${issued.login}, a guest\n` : `🍷 Signed in to ${url} as ${issued.login}\n`)
     return
   }
   fail('the code expired before you entered it: run bdx login again')
@@ -110,7 +111,8 @@ function boardUrl(args: string[]): string | null {
   const at = args.indexOf('--url')
   if (at !== -1 && args[at + 1]) return clean(args[at + 1]!)
   if (process.env.BOARD_URL) return clean(process.env.BOARD_URL)
-  return deployment
+  // A guest's sign-in reaches one board: theirs, unless another is named.
+  return (deployment !== null ? load().boards[deployment]?.guest : undefined) ?? deployment
 }
 
 /**
@@ -479,6 +481,42 @@ async function tokens(url: string, args: string[]) {
   fail('usage: bdx tokens create --service <name> [--env <env>] | list | revoke <id>')
 }
 
+/** `bdx guests [list] | add <login> [--can <can>] | rm <login> --name <board> [--json]`: people outside the team, let in to one named board (spec 11). */
+async function guests(url: string, args: string[]) {
+  const [, action = 'list', login] = positionals(args)
+  const json = args.includes('--json')
+  const board = flag(args, '--name') ?? process.env.BOARD_NAME ?? fail('guests are a named board\'s: pass --name <board>')
+  const at = `/admin/guests?${new URLSearchParams({ board })}`
+  type Guest = { id: string; login: string; can: string; by: string; created_at: string }
+  if (action === 'list') {
+    const found = (await asYou(url, 'GET', at)) as { board: string; guests: Guest[] }
+    if (json) return void process.stdout.write(`${JSON.stringify(found)}\n`)
+    if (found.guests.length === 0) return void process.stderr.write(`${found.board} has no guests: bdx guests add <github login> --name ${found.board}\n`)
+    const width = Math.max(...found.guests.map((guest) => guest.login.length))
+    const can = Math.max(...found.guests.map((guest) => guest.can.length))
+    for (const guest of found.guests) process.stdout.write(`${guest.login.padEnd(width)}  ${guest.can.padEnd(can)}  ${guest.created_at.slice(0, 10)}\n`)
+    return
+  }
+  if (action === 'add' && login) {
+    const user = await githubUser(login)
+    const can = flag(args, '--can')
+    const done = (await asYou(url, 'POST', at, { id: user.id, login: user.login, ...(can ? { can } : {}) })) as { board: string; added: boolean; guest: Guest }
+    if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
+    return void process.stdout.write(`${done.added ? 'let in' : 'updated'} ${user.login} to ${done.board} (${done.guest.can}): they sign in with bdx login ${deploymentOf(url)}/b/${done.board}\n`)
+  }
+  if (action === 'rm' && login) {
+    // The board's own list names its guests: no need to ask GitHub, which may have renamed them.
+    const listed = ((await asYou(url, 'GET', at)) as { guests: Guest[] }).guests
+    const guest = listed.find((row) => row.login.toLowerCase() === login.toLowerCase() || row.id === login)
+    if (!guest) fail(`${login} isn't a guest of ${board.toLowerCase()}: bdx guests --name ${board.toLowerCase()} lists them`)
+    const done = (await asYou(url, 'DELETE', `/admin/guests/${guest.id}?${new URLSearchParams({ board })}`)) as { board: string; removed: boolean; schedules_ended: number }
+    if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
+    if (!done.removed) fail(`${guest.login} isn't a guest of ${done.board}: bdx guests --name ${done.board} lists them`)
+    return void process.stdout.write(`removed ${guest.login} from ${done.board}${done.schedules_ended > 0 ? `, ending ${done.schedules_ended} schedule${done.schedules_ended === 1 ? '' : 's'}` : ''}\n`)
+  }
+  fail('usage: bdx guests [list] | add <github login> [--can <can>] | rm <github login>, with --name <board>')
+}
+
 /** `bdx trusted-issuers [list] | add <issuer> | rm <issuer> [--json]`: the Claude organizations whose members connect with no sign-in (spec 10). */
 async function trustedIssuers(url: string, args: string[]) {
   const [, action = 'list', issuer] = positionals(args)
@@ -559,6 +597,13 @@ const linkTo = (provider: string) =>
   : provider === 'slack' ? 'a Slack workspace admin opens this within 10 minutes to install the app'
   : `install the ${provider} sync App on your account`
 
+/** A GitHub account by its login: its numeric ID, which a bordeaux person's ID is (spec 03). */
+async function githubUser(login: string): Promise<{ id: number; login: string }> {
+  const found = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'bordeaux-bdx' } })
+  if (!found.ok) fail(`GitHub has no user ${login}`)
+  return (await found.json()) as { id: number; login: string }
+}
+
 /**
  * `bdx grants create` with bordeaux's own principals, as upstream's flags: `--service www [--env
  * production]` is an oidc grant on the board's own issuer, and `--github-user ada` is ada's GitHub
@@ -568,9 +613,7 @@ async function grantArgs(url: string, argv: string[]): Promise<string[]> {
   const args = [...argv]
   for (let at = args.indexOf('--github-user'); at !== -1; at = args.indexOf('--github-user')) {
     const login = args[at + 1] ?? fail('--github-user: a GitHub login')
-    const found = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'bordeaux-bdx' } })
-    if (!found.ok) fail(`GitHub has no user ${login}`)
-    args.splice(at, 2, '--user', String(((await found.json()) as { id: number }).id))
+    args.splice(at, 2, '--user', String((await githubUser(login)).id))
   }
   const service = flag(args, '--service')
   if (service !== undefined) {
@@ -604,6 +647,8 @@ bordeaux:
   tokens list | revoke <id>           the service tokens, and revoking one
   trusted-issuers [list]              Claude orgs whose members auto-connect
   trusted-issuers add|rm <issuer>     trust a Claude org's issuer, or stop
+  guests [list] --name <board>        people outside the team let in to a board
+  guests add|rm <login> --name <b>    let a GitHub user in as a guest [--can], or not
   sync add github <repo> <channel>    hosted: sync a repo into a channel [--mirror]
   sync add linear <team> <channel>    hosted: sync a Linear team, as ENG [--mirror]
   sync add slack <chan> <channel>     hosted: sync C0… or #name [--mirror]
@@ -616,7 +661,7 @@ board commands (upstream's, unchanged):
 `
 
 /** The commands bordeaux answers itself; `grants` is upstream's, with bordeaux's flags added. */
-const OWN = new Set(['login', 'logout', 'list', 'boards', 'export', 'import', 'token', 'health', 'dead-letters', 'gc', 'redact', 'doctor', 'redactions', 'tokens', 'trusted-issuers'])
+const OWN = new Set(['login', 'logout', 'list', 'boards', 'export', 'import', 'token', 'health', 'dead-letters', 'gc', 'redact', 'doctor', 'redactions', 'tokens', 'trusted-issuers', 'guests'])
 
 /** One of bordeaux's own commands' lines from HELP, or null for upstream's. `sync` is ours only for `add`, `rm`, `list`, and `link`. */
 function usageOf(word: string, next: string | undefined): string | null {
@@ -669,7 +714,7 @@ async function main(argv: string[]) {
   // bordeaux's own commands answer --help before they read their arguments: upstream's, below.
   const usage = word !== undefined && (argv.includes('--help') || argv.includes('-h')) ? usageOf(word, given) : null
   if (usage) return void process.stdout.write(usage)
-  if (word === 'login') return login(deploymentOf(boardUrlArg(given ?? deploymentUrl(argv) ?? fail('usage: bdx login <board url>'))))
+  if (word === 'login') return login(boardUrlArg(given ?? deploymentUrl(argv) ?? fail('usage: bdx login <board url>')))
   if (word === 'logout') {
     const store = load()
     const url = clean(argv[argv.indexOf('logout') + 1] ?? store.current ?? fail("you aren't signed in"))
@@ -698,6 +743,7 @@ async function main(argv: string[]) {
   if (word === 'gc') return gc(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'health') return health(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'trusted-issuers') return trustedIssuers(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
+  if (word === 'guests') return guests(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'tokens') return tokens(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   // `sync add|rm|list|link` are a hosted team's rows; `sync <id>` is upstream's.
   if (word === 'sync' && SYNC_ACTIONS.has(given ?? '')) return syncRows(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)

@@ -76,6 +76,7 @@ export default defineConfig({
       BORDEAUX_LIMIT_DATA_BYTES: bindings.text('1000000000'),
       BORDEAUX_LIMIT_FILE_BYTES: bindings.text('5000000000'),
       BORDEAUX_LIMIT_WATCHERS: bindings.text('50'),
+      BORDEAUX_LIMIT_GUESTS: bindings.text('50'),
     },
     // The Durable Object classes this Worker exports, all on SQLite storage.
     exports: {

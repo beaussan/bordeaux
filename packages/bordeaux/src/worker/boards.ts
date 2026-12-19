@@ -7,6 +7,7 @@ import { bordeauxTokens, directory, issuerKeys } from './auth.ts'
 import { durable } from './backend.ts'
 import type { BordeauxEnv } from './env.ts'
 import { configOf, teamSyncOf, type SyncProvider } from './config.ts'
+import { asGuest } from './guests.ts'
 import { Lru } from './lru.ts'
 import { boardUrl, mcpAudience, type Team } from './team.ts'
 
@@ -91,6 +92,12 @@ export function boardOf(env: BordeauxEnv, team: Team, name: string | null) {
     // The verifier chain (spec 03): the board's own tokens, then upstream's.
     authenticate: async (request) => (await bordeauxTokens(env, team, request.credential, request.audience)) ?? tokens(request),
   })
+  // Every request that reaches the board, from any route, a guest's held to their invitation (spec 11).
+  const served = entry.board.fetch.bind(entry.board)
+  entry.board.fetch = async (request: Request) => {
+    const held = await asGuest(request, env, entry.team, name === null ? null : key)
+    return held instanceof Response ? held : served(held)
+  }
   handles.set(`${team.id}/${key}`, entry)
   return entry.board
 }

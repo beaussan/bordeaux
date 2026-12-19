@@ -3,7 +3,7 @@
 // directory under the `state`; GitHub's one callback takes that back and says who signed in, and
 // the flow finishes. The GitHub token is used once, to check membership, and never kept.
 import { directory } from './auth.ts'
-import { member } from './broker.ts'
+import { member, type Who } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import type { Team } from './team.ts'
 import { cookie, cookies, escape, page, randomHex, redirect } from './web.ts'
@@ -19,7 +19,7 @@ const SIGN_IN_MS = 10 * 60_000
 export type Flow = { flow: 'inspect'; board: string | null } | { flow: 'mcp'; asked: unknown }
 
 /** Who signed in, or why no one did, for the flow that started it, with the headers that end the sign-in. */
-export type SignedIn = { flow: Flow; headers: Headers } & ({ who: { id: string; login: string; owner: boolean } } | { error: string; status: number })
+export type SignedIn = { flow: Flow; headers: Headers } & ({ who: Who } | { error: string; status: number })
 
 /**
  * Where GitHub sends this team's people back to, and the `state` it carries. Hosted, every team
@@ -68,7 +68,8 @@ export async function signInCallback(request: Request, env: BordeauxEnv, team: T
   })
   const answer = (await exchanged.json().catch(() => ({}))) as { access_token?: string; error_description?: string }
   if (!answer.access_token) return failed(502, `GitHub gave no token: ${answer.error_description ?? exchanged.status}`)
-  const who = await member(env, fetch, team, answer.access_token)
+  // Someone outside the team may be a guest of the board they're signing in to; an MCP client's, of any (spec 11).
+  const who = await member(env, fetch, team, answer.access_token, flow.flow === 'mcp' ? '' : flow.board)
   if (who instanceof Response) return failed(who.status, ((await who.json()) as { error_description: string }).error_description)
   return { flow, headers, who }
 }

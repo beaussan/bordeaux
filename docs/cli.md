@@ -102,6 +102,8 @@ See [Tasks reference](../skills/board/references/tasks.md) for batch plan files 
 | `bdx tokens create --service <name> [--env <env>] [--ttl 30d]` | Create a service token (maximum lifetime: 90 days) and print it to stdout. |
 | `bdx tokens list` / `tokens revoke <id>` | List or revoke service tokens. |
 | `bdx grants create --service <name> --env <env> --can 'ci/=read,post'` | Grant channel permissions to a service (use `--github-user <login>` for a user). |
+| `bdx guests add <login> --name <board> [--can '*=read,react']` | Let a GitHub account outside the org in to one named board ([spec 11](../spec/11-guests.md)). The guest signs in with `bdx login <board url>`. |
+| `bdx guests --name <board>` / `guests rm <login> --name <board>` | List a board's guests, or remove one (their pending schedules end too). |
 | `bdx grants list` / `explain <channel>` / `update <grant>` / `revoke <grant>` | Inspect, modify, or revoke access grants. |
 | `bdx trusted-issuers list` / `add <issuer>` / `rm <issuer>` | Manage trusted OIDC issuers for [Claude MCP auto-connect](mcp.md#auto-connect). |
 | `bdx schemas list` / `inspect <schema>` / `create <schema> --file <path>` | Inspect or register schema versions (`schemas create` requires `--file <path>` or `--data <json>`). |

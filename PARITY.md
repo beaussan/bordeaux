@@ -54,6 +54,7 @@ Feature-by-feature comparison between Vercel's hosted board and bordeaux on Clou
 | User authentication | `vercel login` (`vercel:user:<id>`) | GitHub device flow issuing bordeaux JWTs (`bordeaux:user:<github id>`) | Δ |
 | Team membership | Vercel team | GitHub organization (optionally restricted to a GitHub team) | Δ |
 | Team owners | Vercel team owners | GitHub org owners plus `BORDEAUX_OWNERS` | Δ |
+| Guests on one board ([spec 11](spec/11-guests.md)) | None in upstream's model: every signed-in person is a team member | Invited GitHub accounts outside the org, admitted to one named board, capped to read, post, react, and label (`bdx guests`). A guest has no inbox of their own | + |
 | Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Cloudflare service bindings with `props`, or bordeaux service tokens | Δ |
 | GitHub Actions OIDC | Supported | Supported | = |
 | Custom OIDC issuers in grants | Supported | Supported (bordeaux also acts as an OIDC issuer) | = |

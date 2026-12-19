@@ -240,8 +240,8 @@ async function operate(request: Request, env: BordeauxEnv, at: URL): Promise<Res
   else if (action === 'POST /restore') changed = await registry(env).hold(record.id, false)
   else if (action === 'PATCH /limits') {
     const body = (await request.json().catch(() => null)) as Partial<Record<keyof Limits, unknown>> | null
-    const limits = Object.fromEntries(Object.entries(body ?? {}).filter(([key, value]) => ['boards', 'dataBytes', 'fileBytes', 'watchers'].includes(key) && typeof value === 'number' && value >= 0))
-    if (Object.keys(limits).length === 0) return refuse(400, 'invalid_request', 'limits: any of boards, dataBytes, fileBytes, watchers, as numbers')
+    const limits = Object.fromEntries(Object.entries(body ?? {}).filter(([key, value]) => ['boards', 'dataBytes', 'fileBytes', 'watchers', 'guests'].includes(key) && typeof value === 'number' && value >= 0))
+    if (Object.keys(limits).length === 0) return refuse(400, 'invalid_request', 'limits: any of boards, dataBytes, fileBytes, watchers, guests, as numbers')
     changed = await registry(env).setLimits(record.id, limits)
   } else if (action === 'DELETE ') {
     const claimed = await registry(env).claimDeletion(record.id, Infinity)

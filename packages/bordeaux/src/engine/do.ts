@@ -15,6 +15,7 @@ import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
 import { bytes } from '../worker/limits.ts'
 import { registry } from '../worker/registry.ts'
 import { DESTROYED } from '../worker/directory.ts'
+import { scheduledAccess } from '../worker/guests.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import type { Collected, DeadLetter, Failure, Health } from './engine.ts'
 import type { Redaction } from './redact.ts'
@@ -370,6 +371,11 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     return this.reloader.spell(() => this.engine.gc())
   }
 
+  /** Ends what a guest taken off this board had waiting to send (spec 11). */
+  async guestRemoved(principal: string): Promise<number> {
+    return this.reloader.spell(() => this.engine.endSchedulesOf(principal))
+  }
+
   /** What the board's queues gave up on after their last try, newest first. */
   async deadLetters(): Promise<DeadLetter[]> {
     return this.reloader.spell(async () => {
@@ -573,7 +579,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     boardOf(this.env, team, name)
     const binding = bindingOf(team.id, name)
     if (!binding) throw new Error('the board has no binding to send through')
-    const access = await binding.accessNow(schedule.as.principal)
+    const access = await scheduledAccess(this.env, team, name, schedule, await binding.accessNow(schedule.as.principal))
     if (!access) return this.engine.endSchedule(id, 'revoked')
     const handle = binding.handle({ identity: { ...schedule.as, principal: { ...schedule.as.principal, access } }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.

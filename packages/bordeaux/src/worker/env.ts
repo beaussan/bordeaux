@@ -43,6 +43,8 @@ export interface BordeauxEnv {
   BORDEAUX_LIMIT_FILE_BYTES?: string
   /** Hosted: registered watchers per board (default 50). */
   BORDEAUX_LIMIT_WATCHERS?: string
+  /** Hosted: guests per named board (default 50, spec 11). */
+  BORDEAUX_LIMIT_GUESTS?: string
   /** The team's files (spec 08, "Files"): each board's under its own prefix. */
   FILES?: R2Bucket
   /** The board's public URL, which every token's audience must equal. Self-hosted only. */

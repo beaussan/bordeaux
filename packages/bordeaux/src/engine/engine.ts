@@ -1555,6 +1555,18 @@ export class BoardEngine {
     if (next !== null) this.arm(`next-${id}-${n + 1}`, next, { kind: 'schedule.due', payload: { id, n: n + 1, at: next } })
   }
 
+  /**
+   * Ends every schedule `principal` has waiting to send, as revoked: a guest taken off the board
+   * (spec 11), whose schedules would otherwise send with the access g1 gives every person. How many it ended.
+   */
+  endSchedulesOf(principal: string): Promise<number> {
+    return this.exclusive(async () => {
+      const waiting = Object.values(this.scheduleState.byId).filter((schedule) => schedule.next !== null && schedule.as.principal.id === principal)
+      for (const schedule of waiting) this.endSchedule(schedule.id, 'revoked')
+      return waiting.length
+    })
+  }
+
   /** A schedule the board ends itself: its thread is gone, its creator can't post there now, or the middleware dropped it. */
   endSchedule(id: number, reason: 'thread_deleted' | 'dropped' | 'revoked') {
     const by = { actor: 'board:schedule', principal: 'board:schedule', profile: null }

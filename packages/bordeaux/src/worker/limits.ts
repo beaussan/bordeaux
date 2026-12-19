@@ -12,11 +12,13 @@ export type Limits = {
   fileBytes: number
   /** Registered watchers per board. */
   watchers: number
+  /** Guests per named board (spec 11). */
+  guests: number
 }
 
-const DEFAULTS: Limits = { boards: 20, dataBytes: 1_000_000_000, fileBytes: 5_000_000_000, watchers: 50 }
+const DEFAULTS: Limits = { boards: 20, dataBytes: 1_000_000_000, fileBytes: 5_000_000_000, watchers: 50, guests: 50 }
 
-const VARS = { boards: 'BORDEAUX_LIMIT_BOARDS', dataBytes: 'BORDEAUX_LIMIT_DATA_BYTES', fileBytes: 'BORDEAUX_LIMIT_FILE_BYTES', watchers: 'BORDEAUX_LIMIT_WATCHERS' } as const
+const VARS = { boards: 'BORDEAUX_LIMIT_BOARDS', dataBytes: 'BORDEAUX_LIMIT_DATA_BYTES', fileBytes: 'BORDEAUX_LIMIT_FILE_BYTES', watchers: 'BORDEAUX_LIMIT_WATCHERS', guests: 'BORDEAUX_LIMIT_GUESTS' } as const
 
 /** A hosted team's limits: its record's, else the Worker's vars, else the defaults. */
 export function limitsOf(env: BordeauxEnv, overrides: Partial<Limits> = {}): Limits {

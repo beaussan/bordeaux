@@ -84,9 +84,10 @@ async function signedIn(request: Request, env: BordeauxEnv, board: InspectedBoar
   const left = access ? expiryOf(access) - Date.now() : 0
   if (access && left > RENEW_MS) return { token: access, headers: {} }
   const refresh = jar[REFRESH_COOKIE]
-  const taken = refresh ? await directory(env, board.team).takeSession(refresh) : null
+  // A guest's sign-in renews only for their own board (spec 11).
+  const taken = refresh ? await directory(env, board.team).takeSession(refresh, undefined, board.name) : null
   // An MCP client's sign-in is that client's: never the inspector's.
-  const session = taken === 'other_client' ? null : taken
+  const session = taken === 'other_client' || taken === 'other_board' ? null : taken
   const next = session && (await renewed(env, board.team, session, fetch))
   if (!next || next instanceof Response) return access && left > 0 ? { token: access, headers: {} } : null
   const tokens = await tokensFor(env, board.team, next, board.url)
@@ -99,7 +100,10 @@ async function login(request: Request, env: BordeauxEnv, board: InspectedBoard):
   // A local board that can't run GitHub's web flow signs in as a made-up person, as `POST /__dev/token` does.
   if (devPeople(env)) {
     const id = /^\d+$/.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id')! : '1'
-    const tokens = await tokensFor(env, board.team, { id, login: url.searchParams.get('login') ?? `dev${id}`, owner: false, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, board.url)
+    // `&guest=1` signs in a guest of this named board, as someone outside the team invited to it (spec 11).
+    const guest = url.searchParams.get('guest') === '1' && board.name !== null ? board.name : undefined
+    if (guest !== undefined && !(await directory(env, board.team).guest(guest, id))) return text(403, `dev${id} isn't a guest of ${guest}: bdx guests add`)
+    const tokens = await tokensFor(env, board.team, { id, login: url.searchParams.get('login') ?? `dev${id}`, owner: false, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS, ...(guest !== undefined ? { guest } : {}) }, board.url)
     const headers = sessionCookies(board.team, board.base, tokens)
     headers.set('location', home)
     return new Response(null, { status: 302, headers })

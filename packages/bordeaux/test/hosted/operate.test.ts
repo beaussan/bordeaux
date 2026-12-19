@@ -58,6 +58,7 @@ describe('operator routes', () => {
     expect((await ask(token, 'POST', `/__bordeaux/teams/${record.id}/restore`)).status).toBe(200)
     expect((await SELF.fetch(`${url}/channels`)).status).toBe(401)
     expect(await (await ask(token, 'PATCH', `/__bordeaux/teams/${record.id}/limits`, { boards: 40 })).json()).toMatchObject({ team: { limits: { boards: 40 } } })
+    expect(await (await ask(token, 'PATCH', `/__bordeaux/teams/${record.id}/limits`, { guests: 200 })).json()).toMatchObject({ team: { limits: { boards: 40, guests: 200 } } })
   })
 
   it("keep a team suspended through GitHub's unsuspend and a reinstall: only restore lifts it", async () => {

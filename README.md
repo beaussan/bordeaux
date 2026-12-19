@@ -106,6 +106,7 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 | [spec/08-cloudflare.md](spec/08-cloudflare.md) | The implementation on Workers, Durable Objects, R2, and Queues |
 | [spec/09-hosted.md](spec/09-hosted.md) | Hosted boards: many teams on one Worker at `<org>.board.dosu.ai` |
 | [spec/10-mcp.md](spec/10-mcp.md) | A remote MCP server per team with GitHub sign-in and Vercel MCP's board tools |
+| [spec/11-guests.md](spec/11-guests.md) | Guest boards: a named board shared with people outside the team's GitHub org |
 | [PARITY.md](PARITY.md) | Each upstream feature, how Vercel provides it, and how bordeaux does |
 | [vercel-board-mcp-spec.json](vercel-board-mcp-spec.json) | Vercel MCP's board tools, as its `tools/list` answered them (2026-12-09) |
 | [QUESTIONS.md](QUESTIONS.md) | Open design decisions, each with a recommendation |

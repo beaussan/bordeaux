@@ -289,7 +289,8 @@ release, and a team record may override one later for paid plans.
 - The defaults are guesses to check against real use (see [Open](#open)).
 
 **As built:** the vars are `BORDEAUX_LIMIT_BOARDS`, `BORDEAUX_LIMIT_DATA_BYTES`,
-`BORDEAUX_LIMIT_FILE_BYTES`, and `BORDEAUX_LIMIT_WATCHERS`, and a team record's `limits`
+`BORDEAUX_LIMIT_FILE_BYTES`, `BORDEAUX_LIMIT_WATCHERS`, and `BORDEAUX_LIMIT_GUESTS` (per board,
+spec 11), and a team record's `limits`
 overrides any of them. Requests and wakes are two rate-limiting bindings, `REQUEST_LIMITER` and
 `WAKE_LIMITER`, so their numbers are in `cloudflare.config.ts`, not vars, and a record can't change
 them. Over the data limit, deleting a message and canceling a schedule still work, since they
