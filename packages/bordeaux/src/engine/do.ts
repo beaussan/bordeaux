@@ -207,7 +207,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   }
 
   /** Runs every timer that's due: a schedule's send (spec 05). A send that fails is tried again later. */
-  async alarm() {
+  override async alarm() {
     return this.reloader.spell(() => this.alarmed())
   }
 
