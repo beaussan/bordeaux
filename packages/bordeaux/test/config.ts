@@ -40,11 +40,16 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
   },
   namedSync: {
     desk: {
-      chat: chatSdk({ adapter: desk.adapter, canStartThreads: true, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({
-        C1: async (sync) => {
+      chat: chatSdk({
+        adapter: desk.adapter,
+        canStartThreads: true,
+        isRoot: (thread, message) => thread.endsWith(`:${message}`),
+        resolveChannel: async (name) => name === '#help-desk' ? 'C1' : name,
+      }, channels({
+        '#help-desk': async (sync) => {
           if (sync.direction === 'in') await sync.import('support')
           else if (sync.target !== null) await sync.deliver()
-          else if (sync.message.channel === 'support' || sync.message.channel === 'ops') await sync.start('C1')
+          else if (sync.channel && ['ops', 'support'].includes(sync.message.channel)) await sync.start(sync.channel)
         },
       })),
       missing: null,

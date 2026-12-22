@@ -76,29 +76,31 @@ Run `npm run deploy` after each change to this file.
 
 ### Sync a named board
 
-Create the board with `bdx boards create desk`. In `namedSync`, use its lowercase name. Each
-board takes the same providers and sync functions as `sync`, which still configures only the
-default board. Build a separate provider for each board.
+Use the board name exactly as `bdx list` shows it. Bordeaux stores board names in lowercase,
+so `bdx boards create Desk` creates `desk`. Use `desk` as the key in `namedSync`.
 
-Here, new threads in `ops` and `support` on `desk` start separate threads in one Slack channel.
-Replace `C0123ABC` with its ID. New Slack conversations land in `support`. A Slack reply follows
-the original board thread, even when it started in `ops`.
+Each board takes the same providers and sync functions as `sync`, which still configures
+only the default board. Build a separate provider for each board.
+
+To mirror one channel, use `slack: slackSync(env, channels({ '#help-desk': 'support' }))`.
+
+To send both `ops` and `support` to `#help-desk`, give that Slack channel a function.
+New Slack conversations land in `support`. Replies follow the original board thread,
+even when it started in `ops`.
 
 ```ts title="src/index.ts"
 import { configure } from '@dosu/bordeaux/worker'
 import { channels, slackSync } from '@dosu/bordeaux/sync'
 
-const channel = 'C0123ABC'
-
 configure((env) => ({
   namedSync: {
     desk: {
       slack: slackSync(env, channels({
-        [channel]: async (sync) => {
+        '#help-desk': async (sync) => {
           if (sync.direction === 'in') await sync.import('support')
           else if (sync.target !== null) await sync.deliver()
-          else if (sync.message.channel === 'ops' || sync.message.channel === 'support') {
-            await sync.start(channel)
+          else if (sync.channel && ['ops', 'support'].includes(sync.message.channel)) {
+            await sync.start(sync.channel)
           }
         },
       })),
@@ -108,6 +110,9 @@ configure((env) => ({
 
 export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 ```
+
+Replace `#help-desk` with your Slack channel name. `channels()` resolves the name and passes
+the channel ID to your function as `sync.channel`.
 
 Follow the [Slack setup](#slack) with `<board URL>` set to the named board, for example
 `https://board.example.com/b/desk`. Its request URL ends in `/b/desk/webhooks/slack`. Use a
