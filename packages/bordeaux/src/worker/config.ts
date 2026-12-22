@@ -105,8 +105,8 @@ export type BordeauxConfig = {
   sync?: SyncEntries
   /**
    * Self-hosted only. Use the board name as `bdx list` shows it. Bordeaux stores `Desk` as `desk`.
-   * `namedSync: { desk: { slack: slackSync(env, channels({ '#help-desk': 'support' })) } }`
-   * Named boards never inherit `sync`. Build a separate provider for each board.
+   * `namedSync: { desk: { slack: slackSync(deskEnv, channels({ '#help-desk': 'support' })) } }`
+   * Named boards never inherit `sync`. Give each board its own provider and Slack app credentials.
    */
   namedSync?: Record<string, SyncEntries>
   /**

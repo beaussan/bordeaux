@@ -79,49 +79,72 @@ Run `npm run deploy` after each change to this file.
 Use the board name exactly as `bdx list` shows it. Bordeaux stores board names in lowercase,
 so `bdx boards create Desk` creates `desk`. Use `desk` as the key in `namedSync`.
 
-Each board takes the same providers and sync functions as `sync`, which still configures
-only the default board. Build a separate provider for each board.
+Add `namedSync` alongside `sync` in your existing `configure()` call. Keep your other settings
+there too. A second call replaces the first. Each board takes the same providers and sync
+functions as the default board, and inherits none of them.
 
-To mirror one channel, use `slack: slackSync(env, channels({ '#help-desk': 'support' }))`.
+Use a separate Slack app for each board. Each app has one events URL. Slack signs the body
+and timestamp without the URL, so separate signing secrets keep one board's requests off
+the others. Follow the [Slack setup](#slack) for each app. Keep the default app's secrets
+as they are. For `desk`, replace the two commands in step 3 with these.
 
-To send both `ops` and `support` to `#help-desk`, give that Slack channel a function.
-New Slack conversations land in `support`. Replies follow the original board thread,
-even when it started in `ops`.
+```bash
+npx cf workers secrets update DESK_SLACK_BOT_TOKEN
+npx cf workers secrets update DESK_SLACK_SIGNING_SECRET
+```
+
+This example keeps the default board's `#ops` sync. On `desk`, both `ops` and `support`
+send to `#help-desk`. New Slack conversations land in `support`. Replies follow the
+original board thread, even when it started in `ops`.
 
 ```ts title="src/index.ts"
 import { configure } from '@dosu/bordeaux/worker'
 import { channels, slackSync } from '@dosu/bordeaux/sync'
 
-configure((env) => ({
-  namedSync: {
-    desk: {
-      slack: slackSync(env, channels({
-        '#help-desk': async (sync) => {
-          if (sync.direction === 'in') await sync.import('support')
-          else if (sync.target !== null) await sync.deliver()
-          else if (sync.channel && ['ops', 'support'].includes(sync.message.channel)) {
-            await sync.start(sync.channel)
-          }
-        },
-      })),
+configure((env) => {
+  const secrets = env as typeof env & {
+    DESK_SLACK_BOT_TOKEN?: string
+    DESK_SLACK_SIGNING_SECRET?: string
+  }
+  const deskEnv = {
+    ...env,
+    SLACK_BOT_TOKEN: secrets.DESK_SLACK_BOT_TOKEN,
+    SLACK_SIGNING_SECRET: secrets.DESK_SLACK_SIGNING_SECRET,
+  }
+  return {
+    sync: { slack: slackSync(env, channels({ '#ops': 'ops' })) },
+    namedSync: {
+      desk: {
+        slack: slackSync(deskEnv, channels({
+          '#help-desk': async (sync) => {
+            if (sync.direction === 'in') await sync.import('support')
+            else if (sync.target !== null) await sync.deliver()
+            else if (sync.channel && ['ops', 'support'].includes(sync.message.channel)) {
+              await sync.start(sync.channel)
+            }
+          },
+        })),
+      },
     },
-  },
-}))
+  }
+})
 
 export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 ```
 
-Replace `#help-desk` with your Slack channel name. `channels()` resolves the name and passes
-the channel ID to your function as `sync.channel`.
+To mirror just one channel, use `slack: slackSync(deskEnv, channels({ '#help-desk': 'support' }))`.
+Replace `#help-desk` with your Slack channel name. `channels()` resolves the name, passes
+the ID as `sync.channel` and limits incoming events to mapped channels or linked threads.
 
-Follow the [Slack setup](#slack) with `<board URL>` set to the named board, for example
-`https://board.example.com/b/desk`. Its request URL ends in `/b/desk/webhooks/slack`. Use a
-separate Slack app per board. Each app has one events URL, and its signing secret verifies
-the request body and timestamp, without the URL. Keep `channels()` around your function so
-the webhook keeps only events in mapped channels or linked threads.
-
-Check the connection with `bdx health --name desk`. For [failed deliveries](#when-a-delivery-fails),
+After you deploy, set the default app's request URL to `https://board.example.com/webhooks/slack`
+and the desk app's to `https://board.example.com/b/desk/webhooks/slack`, using your own host.
+Run `bdx health` and `bdx health --name desk`. Send a message and reply on each board to
+check which app posts and where the reply lands. For [failed deliveries](#when-a-delivery-fails),
 pass `--name desk` to `bdx read` and `bdx dead-letters` too.
+
+Deleting a named board pauses queued sync work. A delivery already in progress can finish.
+Recreating the same name restores the board's data and pending work. Remove its provider
+from `namedSync` and revoke the app's access if you retire the integration.
 
 ### What sync delivers
 
@@ -151,7 +174,7 @@ Slack checks the webhook address when you enter it, so deploy the board with Sla
    | `users:read`, `users:read.email` | Match names, avatars, and mentions |
    | `files:read`, `files:write` | Sync attachments both ways |
 
-3. Install the app to your workspace, then add its secrets:
+3. Install the app to your workspace. For a [named board](#sync-a-named-board), use its own secret names. For the default board, run these commands.
 
    ```bash
    npx cf workers secrets update SLACK_BOT_TOKEN       # xoxb-..., from OAuth & Permissions
