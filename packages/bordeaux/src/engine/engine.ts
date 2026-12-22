@@ -764,6 +764,12 @@ export class BoardEngine {
     return { owner: OWN, url: null, watch, sync, hash: '', principal: { id: OWN, kind: 'deployment', handle: 'board' }, can: FULL_ACCESS.summary(), own: true }
   }
 
+  /** Skip the directory call for an empty queue or a lease timer whose work already finished. */
+  ownDue() {
+    const now = Date.now()
+    return nextDue(this.queueOf(OWN), now) === now
+  }
+
   /** The board's own work that's due: each lane's oldest item, leased to the runner (the DO's alarm). */
   leaseOwn(limit: number) {
     return this.exclusive(async () => {

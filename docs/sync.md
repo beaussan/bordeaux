@@ -119,18 +119,20 @@ export default {
     if (request.method !== 'POST' || url.pathname !== '/webhooks/slack') {
       return worker.fetch(request, env, ctx)
     }
-    const desk = new Request(new URL('/b/desk/webhooks/slack', url), request.clone())
+    // Keep the signed bytes intact and read the request body only once.
+    const init = { method: 'POST', headers: request.headers, body: await request.arrayBuffer() }
     const [main, other] = await Promise.all([
-      worker.fetch(request, env, ctx),
-      worker.fetch(desk, env, ctx),
+      worker.fetch(new Request(url, init), env, ctx),
+      worker.fetch(new Request(new URL('/b/desk/webhooks/slack', url), init), env, ctx),
     ])
     return other.ok || other.status === 404 ? main : other
   },
 } satisfies typeof worker
 ```
 
-Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board pauses
-queued deliveries. Recreating the name restores its data and pending work.
+Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board stops
+new deliveries but keeps its queue. Recreating the name alone doesn't restart sync.
+A later sync event or retry alarm can still send queued replies from before deletion.
 
 Sync follows conversations, including thread backfill, replies, edits, deletions and
 reactions. It skips posts marked `--no-sync`. For task changes, grants and other events

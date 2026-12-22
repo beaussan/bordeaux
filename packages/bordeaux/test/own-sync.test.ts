@@ -89,12 +89,18 @@ describe("a named board's own sync", () => {
     expect(platform.deletes).toEqual([])
   })
 
-  it('stops retrying queued deliveries when the board is deleted', async () => {
+  it('holds a queued reply while deleted and retries it on new sync work after recreation', async () => {
     const { owner } = await queueReply('400', 'queued before deletion')
     expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
     await evictDurableObject(board('desk'))
     await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
     await runDurableObjectAlarm(board('desk'))
     expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
+
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:500', id: '500', text: 'new question', user: 'U2' })
+    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+    const sent = await until(async () => desk.posts.find((post) => post.text.includes('queued before deletion')), 'desk')
+    expect(sent.threadId).toBe('chat:C1:400')
   })
 })

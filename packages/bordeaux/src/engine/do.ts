@@ -254,7 +254,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     while (Date.now() < until) {
       // Deleting a board leaves its queue in place. Check the directory before each named
       // delivery, even on a retry or after eviction, without the Worker's existence cache.
-      if (named && !(await directory(this.env, team).hasBoard(name.toLowerCase()))) return
+      if (named && (!this.engine.ownDue() || !(await directory(this.env, team).hasBoard(name.toLowerCase())))) return
       const items = await this.engine.leaseOwn(named ? 1 : 10)
       if (items.length === 0) return
       for (const item of items) {

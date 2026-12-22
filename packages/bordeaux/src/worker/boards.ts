@@ -55,8 +55,13 @@ function teamProviders(env: BordeauxEnv, team: Team): Record<string, SyncProvide
 /** One board's providers, shared by its requests, alarm and admin routes. Hosted rows are default-only. */
 export function syncOf(env: BordeauxEnv, team: Team, name: string | null): Record<string, SyncProvider> {
   if (env.BORDEAUX_HOSTED_URL) return name === null ? teamProviders(env, team) : {}
-  const config = configOf(env)
-  const own = name === null ? config.sync : config.namedSync?.[name.toLowerCase()]
+  const { sync, namedSync } = configOf(env)
+  let own = sync
+  if (name !== null) {
+    const key = name.toLowerCase()
+    if (!namedSync || !Object.hasOwn(namedSync, key)) return {}
+    own = namedSync[key]
+  }
   return Object.fromEntries(Object.entries(own ?? {}).filter((entry): entry is [string, SyncProvider] => entry[1] !== null))
 }
 
