@@ -86,6 +86,9 @@ The Worker and the board's DO select the same entries when building `board()`, i
 after a restart. Upstream handles `POST /b/<name>/webhooks/<key>` at the board's base path
 and checks the platform signature. The board keeps its own inbox, thread links, receipts
 and retries. Health and redaction with `--everywhere` use the selected board's providers.
+Before leasing each item of self-hosted named sync work, the alarm checks the directory
+directly. A deleted board keeps its queue but starts no new work while absent. Work already
+in flight can finish. Recreating the board lets the next run pick up pending work.
 See [Sync a named board](../docs/sync.md#sync-a-named-board).
 
 The outbound queue matches `message.posted`, `message.edited`, `message.deleted`,

@@ -84,6 +84,25 @@ describe("a named board's own sync", () => {
     expect(platform.deletes).toEqual([])
   })
 
+  it('stops retrying queued deliveries when the board is deleted', async () => {
+    const owner = await tokenFor(1, 'owner')
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:400', id: '400', text: 'hello', user: 'U2' })
+    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.[0], 'desk')
+    const post = vi.spyOn(desk.adapter, 'postMessage').mockRejectedValue(new Error('offline'))
+    await api(token, 'POST', '/b/desk/messages', { re: root.id, text: 'queued before deletion' })
+    await until(async () => (await api(owner, 'GET', '/admin/health?board=desk')).body.failures.latest?.queue === '@sync', 'desk')
+    expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
+    post.mockRestore()
+    await evictDurableObject(board('desk'))
+    // Run the alarm past the first retry, after the provider has recovered.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await runDurableObjectAlarm(board('desk'))
+    expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
+  })
+
   it('starts separate threads for two board channels in one platform channel', async () => {
     await api(await tokenFor(1, 'owner'), 'POST', '/admin/boards', { name: 'desk' })
     const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)

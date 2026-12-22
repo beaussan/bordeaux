@@ -9,6 +9,7 @@ import { derivedId } from '../upstream/client/ids.ts'
 import { ref } from '../upstream/server/feed.ts'
 import { indexOf } from '../upstream/server/feed.ts'
 import { bindingOf } from '../worker/backend.ts'
+import { directory } from '../worker/auth.ts'
 import { boardOf } from '../worker/boards.ts'
 import { configOf } from '../worker/config.ts'
 import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
@@ -246,10 +247,15 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   private async runOwn() {
     const binding = this.binding()
     if (!binding) return
+    const { team, name } = this.boardRef()
+    const stillExists = team?.id === 'default' && name !== null ? () => directory(this.env, team).hasBoard(name.toLowerCase()) : null
     const until = Date.now() + 10 * 60_000
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
     while (Date.now() < until) {
-      const items = await this.engine.leaseOwn(10)
+      // Deleting a board leaves its queue in place. Check the directory before each named
+      // delivery, even on a retry or after eviction, without the Worker's existence cache.
+      if (stillExists && !(await stillExists())) return
+      const items = await this.engine.leaseOwn(stillExists ? 1 : 10)
       if (items.length === 0) return
       for (const item of items) {
         const meta = { trigger: item.id, attempt: item.attempt + 1 }
