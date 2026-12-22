@@ -18,7 +18,6 @@ import { teams } from '@vercel/board/sync-linear'
 import { SYNC_REFRESH_BEFORE_MS, SyncLinkRefused, type SyncAccess, type SyncTokens, type TeamSync } from '../worker/config.ts'
 import type { BordeauxEnv } from '../worker/env.ts'
 import { installationOf, installationRepos, toPkcs8 } from '../worker/github-app.ts'
-import { slackApps, slackSigned } from './slack.ts'
 
 export { channels } from '@vercel/board/sync-slack'
 export { repos } from '@vercel/board/sync-github'
@@ -69,9 +68,7 @@ export function slackSync(env: Env, sync: Parameters<typeof slack>[1], options: 
   // `debug` logs what the Chat SDK adapter does with each webhook: what it ignored, and why.
   const logger = debug ? { logger: new ConsoleLogger('debug') } : {}
   const adapter = createSlackAdapter({ botToken: botToken!, signingSecret: signingSecret!, webClientOptions: { ...SLACK_CLIENT, retryConfig: { ...SLACK_CLIENT.retryConfig } }, ...logger })
-  const provider = slack({ adapter, ...rest }, sync)
-  slackApps.set(provider, { botToken: botToken!, signingSecret: signingSecret! })
-  return provider
+  return slack({ adapter, ...rest }, sync)
 }
 
 /**
@@ -329,6 +326,29 @@ const SLACK_CHANNEL = /^(?:[CG][A-Z0-9]{8,}|#[\p{Ll}\p{Lo}\p{N}_-]{1,80})$/u
 const SLACK_SCOPES = 'channels:history,groups:history,channels:read,groups:read,chat:write,chat:write.customize,reactions:read,reactions:write,users:read,users:read.email,files:read,files:write'
 /** What Slack answers for a token it won't take: the app removed, the token revoked, or the workspace gone. */
 const SLACK_REFUSED = new Set(['invalid_auth', 'not_authed', 'token_revoked', 'token_expired', 'account_inactive', 'team_access_not_granted'])
+/** How old a Slack request may be, by `X-Slack-Request-Timestamp`: Slack's own advice. */
+const SLACK_REQUEST_AGE_S = 300
+
+type SlackEnvelope = { type?: string; challenge?: string; team_id?: string; authorizations?: { team_id?: string | null }[]; event?: { type?: string; tokens?: { bot?: string[] } } }
+
+/**
+ * A Slack request's payload, if `X-Slack-Signature` is the app's v0 HMAC of
+ * `v0:<timestamp>:<body>` and the timestamp is under 5 minutes old.
+ */
+async function slackSigned(secret: string, headers: Headers, body: string): Promise<SlackEnvelope | null> {
+  const given = /^v0=([0-9a-f]{64})$/i.exec(headers.get('x-slack-signature') ?? '')?.[1]
+  const timestamp = headers.get('x-slack-request-timestamp') ?? ''
+  if (!given || !/^\d{1,12}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > SLACK_REQUEST_AGE_S) return null
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`v0:${timestamp}:${body}`)))
+  const expected = Uint8Array.from(given.match(/../g)!, (pair) => parseInt(pair, 16))
+  if (!crypto.subtle.timingSafeEqual(mac, expected)) return null
+  try {
+    return JSON.parse(body) as SlackEnvelope
+  } catch {
+    return null
+  }
+}
 
 /**
  * Hosted: Slack sync for each team, as data (spec 09, "Sync, later"), through Dosu's Slack app:

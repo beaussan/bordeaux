@@ -104,36 +104,6 @@ describe('bdx login', () => {
   })
 })
 
-describe('bdx health', () => {
-  it('exits 1 for a failed named sync with or without --json', async () => {
-    const health = {
-      board: 'desk', queues: [], dead: { count: 0 }, failures: {}, timers: { count: 0, late: 0 }, version: null,
-      sync: [{ key: 'slack', platform: 'slack', ok: false, error: 'offline' }],
-    }
-    const board = createServer((request, response) => {
-      response.writeHead(request.url === '/admin/health?board=desk' ? 200 : 404, { 'content-type': 'application/json' })
-      response.end(JSON.stringify(health))
-    })
-    await new Promise<void>((resolve) => board.listen(0, '127.0.0.1', resolve))
-    const url = `http://127.0.0.1:${(board.address() as AddressInfo).port}`
-    const config = mkdtempSync(join(tmpdir(), 'bdx-signed-'))
-    mkdirSync(join(config, 'bordeaux'))
-    const tokens = { [url]: { access_token: 'test-access', expires_at: new Date(Date.now() + 3_600_000).toISOString() } }
-    writeFileSync(join(config, 'bordeaux', 'credentials.json'), JSON.stringify({ current: url, boards: { [url]: { refresh_token: 'test-refresh', tokens } } }))
-    try {
-      const text = await bdxIn(config, 'health', '--name', 'desk')
-      expect(text.stdout).toContain('offline')
-      expect(text.code).toBe(1)
-      const json = await bdxIn(config, 'health', '--name', 'desk', '--json')
-      expect(JSON.parse(json.stdout)).toEqual(health)
-      expect(json.code).toBe(1)
-    } finally {
-      board.close()
-      rmSync(config, { recursive: true, force: true })
-    }
-  })
-})
-
 describe('bdx sync add slack', () => {
   it('sends a Slack channel by ID as it is, and by name with the # a shell would take for a comment', async () => {
     const sent: { method: string; path: string; body: string }[] = []

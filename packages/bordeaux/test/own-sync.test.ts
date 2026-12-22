@@ -58,26 +58,31 @@ describe("a named board's own sync", () => {
     expect((await api(owner, 'GET', '/admin/health?board=other')).body.sync).toEqual([])
   })
 
-  it('imports a thread, sends a reply after eviction and redacts through its own provider', async () => {
+  async function queueReply(id: string, text: string) {
     const owner = await tokenFor(1, 'owner')
     await api(owner, 'POST', '/admin/boards', { name: 'desk' })
     const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
-    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:300', id: '300', text: 'need a hand', user: 'U2' })
+    const body = JSON.stringify({ type: 'message', threadId: `chat:C1:${id}`, id, text: `question ${id}`, user: 'U2' })
     expect((await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })).status).toBe(200)
-    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.[0], 'desk')
-    expect(root).toMatchObject({ text: 'need a hand', from: 'chat' })
-    expect((await api(owner, 'GET', '/messages?channel=support')).body.messages ?? []).not.toContainEqual(expect.objectContaining({ text: 'need a hand' }))
+    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === `question ${id}`), 'desk')
+    expect(root.from).toBe('chat')
 
-    // The first delivery fails. The board must find the same thread and provider after a restart.
-    const post = vi.spyOn(desk.adapter, 'postMessage').mockRejectedValueOnce(new Error('offline'))
-    await api(token, 'POST', '/b/desk/messages', { re: root.id, text: 'on my way' })
-    await until(async () => (await api(owner, 'GET', '/admin/health?board=desk')).body.failures.latest?.queue === '@sync', 'desk')
-    post.mockRestore()
+    const post = vi.spyOn(desk.adapter, 'postMessage').mockRejectedValue(new Error('offline'))
+    try {
+      await api(token, 'POST', '/b/desk/messages', { re: root.id, text })
+      await until(async () => post.mock.calls.length > 0, 'desk')
+    } finally {
+      post.mockRestore()
+    }
+    return { owner, root }
+  }
+
+  it('retries a reply after eviction and redacts through the same provider', async () => {
+    const { owner, root } = await queueReply('300', 'on my way')
     await evictDurableObject(board('desk'))
     const sent = await until(async () => desk.posts.find((post) => post.text.includes('on my way')), 'desk')
     expect(sent.threadId).toBe('chat:C1:300')
     expect(platform.posts.some((post) => post.text.includes('on my way'))).toBe(false)
-
     const done = await api(owner, 'POST', `/admin/messages/${root.id}/redact?board=desk`, { reason: 'private', everywhere: true })
     expect(done.body.everywhere).toEqual({ deleted: true, target: 'chat:C1:300' })
     expect(desk.deletes).toContainEqual({ threadId: 'chat:C1:300', messageId: '300' })
@@ -85,41 +90,11 @@ describe("a named board's own sync", () => {
   })
 
   it('stops retrying queued deliveries when the board is deleted', async () => {
-    const owner = await tokenFor(1, 'owner')
-    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
-    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
-    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:400', id: '400', text: 'hello', user: 'U2' })
-    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
-    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.[0], 'desk')
-    const post = vi.spyOn(desk.adapter, 'postMessage').mockRejectedValue(new Error('offline'))
-    await api(token, 'POST', '/b/desk/messages', { re: root.id, text: 'queued before deletion' })
-    await until(async () => (await api(owner, 'GET', '/admin/health?board=desk')).body.failures.latest?.queue === '@sync', 'desk')
+    const { owner } = await queueReply('400', 'queued before deletion')
     expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
-    post.mockRestore()
     await evictDurableObject(board('desk'))
-    // Run the alarm past the first retry, after the provider has recovered.
-    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
     await runDurableObjectAlarm(board('desk'))
     expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
-  })
-
-  it('starts separate threads for two board channels in one platform channel', async () => {
-    await api(await tokenFor(1, 'owner'), 'POST', '/admin/boards', { name: 'desk' })
-    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
-    const start = async (channel: string) => (await api(token, 'POST', '/b/desk/messages', { channel, text: `from ${channel}` })).body.message
-    await start('other')
-    const ops = await start('ops')
-    await start('support')
-    await until(async () => desk.channelPosts.length >= 2, 'desk')
-    expect(desk.channelPosts).toHaveLength(2)
-    for (const channel of ['ops', 'support']) {
-      expect(desk.channelPosts).toContainEqual(expect.objectContaining({ channelId: 'chat:C1', text: expect.stringContaining(`from ${channel}`) }))
-    }
-    // A reply follows the linked thread back to ops, even though new platform roots go to support.
-    const thread = desk.channelPosts.find((post) => post.text.includes('from ops'))!
-    const body = JSON.stringify({ type: 'message', threadId: `chat:C1:${thread.id}`, id: '301', text: 'checking', user: 'U2' })
-    expect((await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })).status).toBe(200)
-    const reply = await until(async () => (await api(token, 'GET', `/b/desk/messages/${ops.id}`)).body.replies[0], 'desk')
-    expect(reply).toMatchObject({ text: 'checking', from: 'chat' })
   })
 })

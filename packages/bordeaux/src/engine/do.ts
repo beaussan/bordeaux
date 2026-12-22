@@ -245,17 +245,17 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
    * `receive`, one item per lane at a time. One that throws is tried again later.
    */
   private async runOwn() {
-    const binding = this.binding()
-    if (!binding) return
     const { team, name } = this.boardRef()
-    const stillExists = team?.id === 'default' && name !== null ? () => directory(this.env, team).hasBoard(name.toLowerCase()) : null
+    const binding = this.binding({ team, name })
+    if (!binding) return
+    const named = team?.id === 'default' && name !== null
     const until = Date.now() + 10 * 60_000
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
     while (Date.now() < until) {
       // Deleting a board leaves its queue in place. Check the directory before each named
       // delivery, even on a retry or after eviction, without the Worker's existence cache.
-      if (stillExists && !(await stillExists())) return
-      const items = await this.engine.leaseOwn(stillExists ? 1 : 10)
+      if (named && !(await directory(this.env, team).hasBoard(name.toLowerCase()))) return
+      const items = await this.engine.leaseOwn(named ? 1 : 10)
       if (items.length === 0) return
       for (const item of items) {
         const meta = { trigger: item.id, attempt: item.attempt + 1 }
@@ -438,8 +438,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   }
 
   /** board() for this board, built in this isolate from the deployment's config: null with no team or binding. */
-  private binding() {
-    const { team, name } = this.boardRef()
+  private binding({ team, name } = this.boardRef()) {
     if (!team) return null
     boardOf(this.env, team, name)
     return bindingOf(team.id, name) ?? null

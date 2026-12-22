@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { directory, revokedToken } from './auth.ts'
 import { admin } from './admin.ts'
-import { boardOf, boardUrl, BOARD_NAME, exists, slackEvents } from './boards.ts'
+import { boardOf, boardUrl, BOARD_NAME, exists } from './boards.ts'
 import { putUpload, UPLOADS } from './uploads.ts'
 import { broker } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
@@ -39,7 +39,6 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
   const revoked = await revokedToken(env, team, request)
   if (revoked) return revoked
   if (pathname === '/.well-known/jwks.json') return Response.json(await directory(env, team).jwks(), { headers: { 'cache-control': 'public, max-age=300' } })
-  if (!env.BORDEAUX_HOSTED_URL && pathname === '/__bordeaux/slack/events' && request.method === 'POST') return slackEvents(request, env, team)
   if (pathname.startsWith('/auth/')) return broker(request, env, team)
   if (pathname === MCP) return mcp(request, env, team)
   if (pathname.startsWith('/admin/')) {

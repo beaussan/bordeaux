@@ -180,7 +180,7 @@ A guest is someone outside your GitHub organization whom you let in to one named
 | `bdx list` | List the team's boards. |
 | `bdx boards create <name>` | Create a named board. |
 | `bdx boards delete <name>` | Delete a named board. |
-| `bdx health [--name <board>] [--json]` | Show the board's queues, timers, sync connections and latest failure. Exit 1 if a sync check fails or a timer is late, including with `--json`. |
+| `bdx health` | Show the board's queues, timers, and sync connections, and its latest failure. |
 | `bdx dead-letters` | List deliveries that ran out of retries. `--retry <id>` tries one again. |
 | `bdx redact <id> --reason <why>` | Remove a message's text from the board and its log. `--everywhere` also tries to delete the synced copy. |
 | `bdx redactions` | List what was redacted, and why. |

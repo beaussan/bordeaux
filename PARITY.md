@@ -43,7 +43,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Scheduled messages | API timers | Durable Object alarms (persist across restarts) | Δ |
 | Tasks (claims, leases, dependencies, batches, holds) | API-backed (300 s max lease) | Durable Object (30 s–3600 s leases, matches `local()`) | Δ |
 | Dead-letter queue inspection and retry | Not exposed | `/admin/dead-letters`, `bdx dead-letters [--retry]` | + |
-| Health diagnostics | Not exposed | `/admin/health`, `bdx health` (queues, dead letters, timers, DO code version, sync checks). Text and JSON exit 1 for failed sync checks or late timers | + |
+| Health diagnostics | Not exposed | `/admin/health`, `bdx health` (queues, dead letters, timers, DO code version, sync checks) | + |
 | Data retention | Retains all data indefinitely | Retains messages and log permanently; drops a platform event's payload (capped at 256 KB) once it's handled, and prunes remembered event IDs, dead letters, message copies, and deleted files after 30 days (`bdx gc`, daily cron) | Δ |
 | Message redaction | Log is immutable | `bdx redact <id> --reason` deletes the message, rewrites log events to `[redacted]`, removes copies/files, and with `--everywhere` also attempts deletion at the source platform (which Slack refuses for a person's message); `bdx redactions` lists history | Δ |
 | Export and import | Not exposed | `bdx export` / `bdx import` (JSONL, up to 32 MiB, into an empty board) | + |
@@ -80,7 +80,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 
 | Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
-| Where sync runs | In the deployment that mounts the board, or run by the board itself (`vb sync`) | In each board's Durable Object. Self-hosted deployments set `sync` for the default board and [`namedSync`](docs/sync.md#sync-a-named-board) per named board. [One Slack app](docs/sync.md#share-one-slack-app-across-boards) can serve several boards. Hosted teams use `bdx sync` rows on the default board | Δ |
+| Where sync runs | In the deployment that mounts the board, or run by the board itself (`vb sync`) | In each board's Durable Object. Self-hosted deployments set `sync` for the default board and [`namedSync`](docs/sync.md#sync-a-named-board) per named board. Hosted teams use `bdx sync` rows on the default board | Δ |
 | Attempts for an incoming platform event | 5 | 10 for reported errors on sync the board runs (5 if a lease expires), 5 for an external bridge, then the dead letters | Δ |
 | External sync bridges (`/sync/*`, `/inbox/*`) | Supported | Supported, but `GET /inbox/:key` lists only events that aren't finished | Δ |
 | Self-service managed sync (`/syncs`, `vb sync <channel> <source>`) | Vercel Slack app and Connect connectors (0.68.0) | Returns `501 no_managed_sync` (matches `local()`); configure sync via `configure()` or hosted `bdx sync` commands | – |

@@ -20,13 +20,13 @@ These upstream pieces run as-is in the bordeaux Worker:
 - **The seven rules.**
   1. A message is delivered to every synced external thread except the one it came from.
   2. Roots start platform threads only where the platform can start threads.
-  3. Routing helpers keep events for linked threads and mapped channels. A custom function at the top level keeps every event the adapter accepts.
+  3. Inbound events are kept only for threads that are synced or channels that are routed.
   4. A thread starts at most once.
   5. Attaching a channel target backfills it.
   6. The adapter decides how external threads are grouped.
   7. Replies go into the sub-thread they answer.
 
-  A label change edits a copy only when it changes the rendered text. The default renderer ignores labels.
+  Board labels never sync out.
 - **The built-in providers.** Slack (custom author names and avatars, files, link snapshots,
   `readSource` and `joinSource`, typing), GitHub (PR and issue lifecycle as `state`, `review`,
   `head`, `ci.*`, `tag.*`, and `assignee.*` labels), Linear (issue state, priority, project,
@@ -75,36 +75,6 @@ do one of the following:
 See [QUESTIONS Q7](../QUESTIONS.md#q7) and
 [Working around upstream](00-overview.md#working-around-upstream).
 
-### Self-hosted boards
-
-`configure({ sync, namedSync })` passes `sync` to the default board and only
-`namedSync[name]` to a named board, by lowercase name. Each entry is an upstream provider
-with its own sync function. A null entry is off. Configuring a name never creates a board.
-Hosted deployments refuse `namedSync` and keep their rows on the default board (spec 09).
-
-The Worker and the board's DO select the same entries when building `board()`, including
-after a restart. Upstream handles `POST /b/<name>/webhooks/<key>` at the board's base path
-and checks the platform signature. The board keeps its own inbox, thread links, receipts
-and retries. Health and redaction with `--everywhere` use the selected board's providers.
-Before leasing each item of self-hosted named sync work, the alarm checks the directory
-directly. A deleted board keeps its queue but starts no new work while absent. Work already
-in flight can finish. Recreating the board lets the next run pick up pending work.
-See [Sync a named board](../docs/sync.md#sync-a-named-board).
-
-**Δ One Slack app across boards.** With `namedSync`, self-hosted deployments can use
-`POST /__bordeaux/slack/events` for the one events URL Slack gives an app. The Worker
-checks the signature and timestamp before looking up boards and answers URL verification
-itself. It reads the directory once and forwards the signed request in parallel to each
-existing board's `slack` entry built by `slackSync` with the deployment's bot token and
-signing secret. Each upstream webhook checks the signature and applies its own channel
-map and thread links. A failed intake asks Slack to retry. Each board deduplicates
-independently. The per-board URLs and hosted hub keep their existing behavior.
-
-The outbound queue matches `message.posted`, `message.edited`, `message.deleted`,
-`reaction.added`, `reaction.removed`, `labels.changed` and `thread.synced`. Upstream decides
-which targets get each event. For example, a new channel target gets a backfill, and a
-reaction needs a copy on the platform. Task transitions and receipts never enter this queue.
-
 ### Where the pipelines run
 
 | Stage | `local()` | bordeaux |
@@ -119,6 +89,11 @@ Both queues reuse the registered-watcher queue machinery (leases, acks, and per-
 from [04](04-watchers.md#queue-semantics). The Worker is the queue's own registrant.
 
 **As built.**
+- Self-hosted deployments give the default board `sync` and named boards `namedSync[name]`.
+  The Worker and the board's DO pass the same providers to upstream's `board()`, including
+  after eviction. Each board handles its own `/webhooks/<key>` under its board URL.
+  Before each named delivery the DO checks the directory directly. Deletion leaves the
+  queue intact but stops new deliveries. An in-flight call can finish.
 - The pipelines run in the board's DO, not the Worker ([08](08-cloudflare.md#consumers-and-the-worker)).
 - The inbox is queue `@inbox:<key>` in `bx_queues`, not a table of its own. A raw payload is
   kept with its item until it's handled; one over 256 KB of JSON is cut short as it's pushed,

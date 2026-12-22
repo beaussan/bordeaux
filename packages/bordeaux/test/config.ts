@@ -8,6 +8,9 @@ import { fakePlatform } from './sync-fixtures.ts'
 export const platform = fakePlatform('chat')
 export const desk = fakePlatform('chat')
 
+// A platform thread's ID ends in its root's message ID, as Slack's do.
+const chat = ({ adapter }: typeof platform) => chatSdk({ adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' }))
+
 /** The deployment config the tests run with: a watcher that answers anything posted in `ops`, `support` synced with the platform's C1, and Slack from secrets. */
 export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
   // A credential for hooks.test's private paths, and only on wakes from the default board.
@@ -38,28 +41,9 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
       },
     },
   },
-  namedSync: {
-    desk: {
-      chat: chatSdk({
-        adapter: desk.adapter,
-        canStartThreads: true,
-        isRoot: (thread, message) => thread.endsWith(`:${message}`),
-        resolveChannel: async (name) => name === '#help-desk' ? 'C1' : name,
-      }, channels({
-        '#help-desk': async (sync) => {
-          if (sync.direction === 'in') await sync.import('support')
-          else if (sync.target !== null) await sync.deliver()
-          else if (sync.channel && ['ops', 'support'].includes(sync.message.channel)) await sync.start(sync.channel)
-        },
-      })),
-      missing: null,
-    },
-    help: { slack: slackSync(env, slackChannels({ '#help-desk': 'support' })) },
-    alerts: { slack: slackSync({ ...env, SLACK_SIGNING_SECRET: env.SLACK_SYNC_SIGNING_SECRET }, slackChannels({ C2: 'alerts' })) },
-  },
+  namedSync: { desk: { chat: chat(desk) } },
   sync: {
-    // A platform thread's ID ends in its root's message ID, as Slack's do.
-    chat: chatSdk({ adapter: platform.adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' })),
+    chat: chat(platform),
     // Slack as a deployment wires it: its app's secrets (test values, test/wrangler.jsonc).
     slack: slackSync(env, slackChannels({ '#ops': 'ops-slack' })),
     // No GitHub secrets in tests: this sync is left out, and the boards work without it.

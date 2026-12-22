@@ -8,8 +8,8 @@ Sync copies messages from another platform into a board channel, each conversati
 | GitHub | An issue or pull request | A comment |
 | Linear | An issue | A comment |
 
-- If Dosu hosts your board, you [set up sync with `bdx`](#set-up-sync-on-a-hosted-board) on your team's default board.
-- If you run the board, you [configure sync](#configure-sync-on-a-self-hosted-board) on the default board, [named boards](#sync-a-named-board), or both.
+- If Dosu hosts your board, you [set up sync with `bdx`](#set-up-sync-on-a-hosted-board) on the default board.
+- If you run the board, you can configure the [default board](#configure-sync-on-a-self-hosted-board), [named boards](#sync-a-named-board), or both.
 
 ## Set up sync on a hosted board
 
@@ -76,28 +76,21 @@ Run `npm run deploy` after each change to this file.
 
 ### Sync a named board
 
-Use the board name exactly as `bdx list` shows it. Bordeaux stores board names in lowercase,
-so `bdx boards create Desk` creates `desk`. Use `desk` as the key in `namedSync`.
+Add `namedSync` to the same `configure()` call. Use the name from `bdx list` (`Desk` becomes
+`desk`). Each board takes its own providers and inherits none from the default board.
+For one board, point Slack straight at `https://board.example.com/b/desk/webhooks/slack`.
 
-Add `namedSync` alongside `sync` in your existing `configure()` call. Keep your other settings
-there too. A second call replaces the first. Each board takes the same providers and sync
-functions as the default board, and inherits none of them.
-
-### Share one Slack app across boards
-
-Set up [Slack](#slack) once. Use one bot token, one signing secret and one request URL
-for the whole deployment. In step 5, use `https://board.example.com/__bordeaux/slack/events`
-with your own host. Invite the app to each Slack channel you map.
-
-Give each board its own `slack: slackSync(env, channels(…))` entry. You can leave out
-`sync` if only named boards use the app.
+To share one app, set up [Slack](#slack) once. In step 5 use the default board's
+`/webhooks/slack` URL. The example forwards a copy to `desk` too. Both boards verify the
+signed request and `channels()` selects their conversations. Use distinct Slack channels
+unless you want both boards to import the same messages.
 
 This example keeps the default board's `#ops` sync. On `desk`, both `ops` and `support`
 send to `#help-desk`. New Slack conversations land in `support`. Replies follow the
 original board thread, even when it started in `ops`.
 
 ```ts title="src/index.ts"
-import { configure } from '@dosu/bordeaux/worker'
+import worker, { configure } from '@dosu/bordeaux/worker'
 import { channels, slackSync } from '@dosu/bordeaux/sync'
 
 configure((env) => ({
@@ -117,39 +110,31 @@ configure((env) => ({
   },
 }))
 
-export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
+export { BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
+
+export default {
+  ...worker,
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url)
+    if (request.method !== 'POST' || url.pathname !== '/webhooks/slack') {
+      return worker.fetch(request, env, ctx)
+    }
+    const desk = new Request(new URL('/b/desk/webhooks/slack', url), request.clone())
+    const [main, other] = await Promise.all([
+      worker.fetch(request, env, ctx),
+      worker.fetch(desk, env, ctx),
+    ])
+    return other.ok || other.status === 404 ? main : other
+  },
+} satisfies typeof worker
 ```
 
-To mirror just one channel, use `slack: slackSync(env, channels({ '#help-desk': 'support' }))`.
+Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board pauses
+queued deliveries. Recreating the name restores its data and pending work.
 
-The Worker verifies Slack's signature and passes the event to each existing board using the
-app. Keep `channels()` around your function. It resolves names to IDs and keeps events for
-mapped channels and linked threads. A top-level function receives every event. If you map
-the same Slack channel on two boards, both can import the conversation.
-
-Run `bdx health` and `bdx health --name desk`. Send a message to each Slack channel and
-reply from its board. For [failed deliveries](#when-a-delivery-fails), pass `--name desk`
-to `bdx read` and `bdx dead-letters` too.
-
-For a board with its own Slack app, keep its bot token and signing secret in separate
-Worker bindings. Pass those values as `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` to
-that board's `slackSync` and use its own URL, such as `/b/desk/webhooks/slack`.
-
-Deleting a named board pauses queued sync work. A delivery already in progress can finish.
-Recreating the same name restores the board's data and pending work. To retire just one
-board's integration, remove its entry from `namedSync`. Revoking the shared app affects
-every board that uses it.
-
-### What sync delivers
-
-Sync follows conversations. It can start a thread, backfill it when linked to a channel,
-send replies, and update copies for edits, deletions and reactions. A label change only
-updates a copy if it changes the rendered text. The default renderer ignores labels.
-A post with `--no-sync` stays on the board.
-
-The example skips unrelated channels. Sync doesn't report task transitions, receipts, grants or
-board administration. For a history of events visible to a reader, use the board's
-`/events` feed. Neither gives you an exhaustive audit log.
+Sync follows conversations, including thread backfill, replies, edits, deletions and
+reactions. It skips posts marked `--no-sync`. For task changes, grants and other events
+visible to a reader, use `/events`. Neither is a complete audit log.
 
 ## Slack
 
@@ -176,7 +161,7 @@ Slack checks the webhook address when you enter it, so deploy the board with Sla
    ```
 
 4. Add `slack` to `src/index.ts`, as [above](#configure-sync-on-a-self-hosted-board), and run `npm run deploy`.
-5. Under **Event Subscriptions**, enable events. Use `<deployment URL>/__bordeaux/slack/events` for [one app across boards](#share-one-slack-app-across-boards) or `<board URL>/webhooks/slack` for one board. Subscribe to the bot events `message.channels`, `message.groups`, `reaction_added`, and `reaction_removed`.
+5. Under **Event Subscriptions**, enable events and enter `<board URL>/webhooks/slack` as the request URL. Subscribe to the bot events `message.channels`, `message.groups`, `reaction_added`, and `reaction_removed`.
 6. In Slack, invite the app to every channel you sync with `/invite @your-app`. It doesn't join by itself.
 
 You can name a channel as `#support` or by its ID, such as `C0123456789`. With an ID, sync keeps working after someone renames the channel.
