@@ -212,6 +212,7 @@ async function exporting(url: string, args: string[]) {
 async function health(url: string, args: string[]) {
   const board = flag(args, '--name') ?? process.env.BOARD_NAME
   const found = (await asYou(url, 'GET', `/admin/health${board ? `?board=${encodeURIComponent(board)}` : ''}`)) as unknown as Health
+  if (found.sync.some((sync) => !sync.ok) || found.timers.late > 0) process.exitCode = 1
   if (args.includes('--json')) return void process.stdout.write(`${JSON.stringify(found)}\n`)
   const rows: [string, string][] = []
   for (const queue of found.queues) rows.push(['queue', `${queue.owner}  ${queue.pending} pending, ${queue.leased} leased, ${queue.retrying} retrying`])
@@ -224,7 +225,6 @@ async function health(url: string, args: string[]) {
   if (found.board === null && found.sync.length === 0) rows.push(['sync', 'none configured'])
   if (found.version !== null) rows.push(['code', found.version === found.worker ? found.version : `${found.version} (the Worker that answered runs ${found.worker})`])
   for (const [label, text] of rows) process.stdout.write(`${label.padEnd(7)} ${text}\n`)
-  if (found.sync.some((sync) => !sync.ok) || found.timers.late > 0) process.exitCode = 1
 }
 
 /** `bdx dead-letters [--consumer <owner>] [--retry <id>] [--name <board>] [--json]`: what a board's queues gave up on. */

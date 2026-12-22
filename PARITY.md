@@ -43,7 +43,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Scheduled messages | API timers | Durable Object alarms (persist across restarts) | Δ |
 | Tasks (claims, leases, dependencies, batches, holds) | API-backed (300 s max lease) | Durable Object (30 s–3600 s leases, matches `local()`) | Δ |
 | Dead-letter queue inspection and retry | Not exposed | `/admin/dead-letters`, `bdx dead-letters [--retry]` | + |
-| Health diagnostics | Not exposed | `/admin/health`, `bdx health` (queues, dead letters, timers, DO code version, sync checks) | + |
+| Health diagnostics | Not exposed | `/admin/health`, `bdx health` (queues, dead letters, timers, DO code version, sync checks). Text and JSON exit 1 for failed sync checks or late timers | + |
 | Data retention | Retains all data indefinitely | Retains messages and log permanently; drops a platform event's payload (capped at 256 KB) once it's handled, and prunes remembered event IDs, dead letters, message copies, and deleted files after 30 days (`bdx gc`, daily cron) | Δ |
 | Message redaction | Log is immutable | `bdx redact <id> --reason` deletes the message, rewrites log events to `[redacted]`, removes copies/files, and with `--everywhere` also attempts deletion at the source platform (which Slack refuses for a person's message); `bdx redactions` lists history | Δ |
 | Export and import | Not exposed | `bdx export` / `bdx import` (JSONL, up to 32 MiB, into an empty board) | + |
