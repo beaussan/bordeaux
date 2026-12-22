@@ -11,6 +11,7 @@ import DefaultTableOfContents from "@astrojs/starlight/components/TableOfContent
     let lockedHash: string | null = null;
     let lockSettling = false;
     let lockedScrollY = window.scrollY;
+    let expectedTargetY = window.scrollY;
     let settleTimer: number | undefined;
 
     const keepLinkVisible = (link: HTMLAnchorElement) => {
@@ -73,6 +74,17 @@ import DefaultTableOfContents from "@astrojs/starlight/components/TableOfContent
 
       lockedHash = hash;
       lockSettling = true;
+      lockedScrollY = window.scrollY;
+      let targetId = "";
+      try { targetId = decodeURIComponent(hash.slice(1)); } catch {}
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      if (targetEl) {
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const rawTop = targetEl.getBoundingClientRect().top + window.scrollY - 80;
+        expectedTargetY = Math.min(Math.max(0, rawTop), maxScroll);
+      } else {
+        expectedTargetY = window.scrollY;
+      }
       applyCurrentHash(hash);
 
       clearTimeout(settleTimer);
@@ -135,11 +147,19 @@ import DefaultTableOfContents from "@astrojs/starlight/components/TableOfContent
       releaseLock();
     });
 
-    // Also release if programmatic or scrollbar dragging moves away after the hash jump settles.
+    // Release on programmatic or scrollbar scrolling away from the locked target.
     window.addEventListener(
       "scroll",
       () => {
-        if (!lockedHash || lockSettling) return;
+        if (!lockedHash) return;
+        if (lockSettling) {
+          const nearOrigin = Math.abs(window.scrollY - lockedScrollY) <= 120;
+          const nearTarget = Math.abs(window.scrollY - expectedTargetY) <= 240;
+          if (!nearOrigin && !nearTarget) {
+            releaseLock();
+          }
+          return;
+        }
         if (Math.abs(window.scrollY - lockedScrollY) > 16) {
           releaseLock();
         }

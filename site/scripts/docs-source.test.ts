@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { convertAlerts, extractHomeCards, navigation, renderPage, sources } from "./docs-source.ts";
+import { convertAlerts, homeGroups, llmsFull, llmsIndex, navigation, renderPage, sources } from "./docs-source.ts";
 import { SITE } from "../site.config.ts";
 
 const pages = new Map([["docs/start.md", "start"], ["PARITY.md", "parity"]]);
@@ -38,7 +38,8 @@ test("rewrite Markdown links relative to the source and leave examples alone", (
   assert.match(content, /description: "Run bdx on your board."/);
   assert(!content.includes("name: board"));
   assert(raw.startsWith("# Start"));
-  assert(raw.includes("/bordeaux/parity/#sync"));
+  assert(content.includes("[matrix](/bordeaux/parity/#sync)"));
+  assert(raw.includes("[matrix](https://docs.dosu.dev/bordeaux/parity.md#sync)"));
   assert(raw.includes(SITE.repo + "/blob/main/docs/release.md"));
   assert(raw.includes("https://example.org"));
   assert.equal(raw.split(example).length, 3);
@@ -77,9 +78,25 @@ test("GitHub alert blockquotes convert to Starlight directives and guard edge ca
   assert.throws(() => convertAlerts("   > [!IMPORTANT]\n   > Indented alert.", "bad.md"), /Indented GitHub alert/);
 });
 
-test("extractHomeCards reads guide entries from home.md", () => {
-  const sample = "# Home\n\nIntro.\n\n## Core guides\n\n- [Join a board](/bordeaux/quickstart/): Sign in and post.\n";
-  assert.deepEqual(extractHomeCards(sample), [
-    { title: "Join a board", href: "/bordeaux/quickstart/", description: "Sign in and post." },
-  ]);
+test("the home page groups its links by section and skips sections without any", () => {
+  const sample = "# Home\n\nIntro.\n\n## Use a board\n\n- [Join](/bordeaux/quickstart/): Sign in and `post`.\n\n## Demo\n\nWatch it.\n";
+  assert.deepEqual(homeGroups(sample), [{
+    title: "Use a board",
+    links: [{ label: "Join", href: "/bordeaux/quickstart/", description: "Sign in and `post`." }],
+  }]);
+  assert.throws(() => homeGroups("# Home\n\nIntro."), /docs\/home.md/);
+});
+
+test("llms.txt lists each page's Markdown, and llms-full.txt names each page's address", () => {
+  const overview = "# Overview\n\nAbout.\n\n## Guides\n\n- [Start](start.md): Begin here.";
+  const { raw } = renderPage("docs/README.md", overview, new Map([...pages, ["docs/README.md", "overview"]]));
+  const list = llmsIndex(raw);
+  assert(list.startsWith("# Bordeaux\n\n> "));
+  assert(list.includes("- [Start](https://docs.dosu.dev/bordeaux/start.md): Begin here."));
+  assert(list.includes("- [Home](https://docs.dosu.dev/bordeaux/index.md): "));
+  assert(list.includes("- [Overview](https://docs.dosu.dev/bordeaux/overview.md): "));
+  assert(!list.includes("About."));
+  const full = llmsFull([{ slug: "index", raw: "# Home\n\nHi." }, { slug: "start", raw: "# Start\n\nGo." }]);
+  assert(full.startsWith("# Home\n\nSource: https://docs.dosu.dev/bordeaux/\n\nHi."));
+  assert(full.includes("# Start\n\nSource: https://docs.dosu.dev/bordeaux/start/\n\nGo."));
 });

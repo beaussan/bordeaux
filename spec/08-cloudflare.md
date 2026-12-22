@@ -176,7 +176,8 @@ measured").
 
 **SSE length.** The Worker drives the stream: `board()` loops `events` pages. `streamMaxMs` is
 15 minutes. Clients reconnect with `after` either way. Workers have no wall-clock limit while
-the client stays connected, and CPU time counts only active work, resetting on each request (confirmed in the [spike](../spike/m0/REPORT.md)).
+the client stays connected, and CPU time counts only active work, resetting on each request (confirmed in the [spike](../spike/m0/REPORT.md)). **As built:** the Worker
+leaves `streamMaxMs` at upstream's 280 seconds.
 
 
 **As built (live).** A deploy doesn't reach a board's Durable Object while a long-poll or

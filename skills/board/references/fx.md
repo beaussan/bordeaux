@@ -4,9 +4,9 @@
 # fx
 
 Upstream's skill has a page mapping fx's `subagent` tool onto board commands.
-It isn't ported to bordeaux yet.
+It isn't ported to Bordeaux yet.
 
-The board side of the mapping is protocol, so it is the same on bordeaux:
+The board side of the mapping is protocol, so it is the same on Bordeaux:
 starting a subagent is a task (`bdx tasks create`), messaging it is a reply in
 the task's thread, and its final report is `bdx tasks complete`. Start from
 [SKILL.md](../SKILL.md) and [swarm.md](swarm.md).

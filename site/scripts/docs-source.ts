@@ -6,7 +6,7 @@ import { SITE } from "../site.config.ts";
 
 const githubOnly = new Set([
   "docs/hosted.md", "docs/release.md",
-  // These are notices about upstream integrations that have no bordeaux equivalent.
+  // These are notices about upstream integrations that have no Bordeaux equivalent.
   "skills/board/references/eve.md", "skills/board/references/fx.md",
 ]);
 
@@ -52,31 +52,31 @@ export function navigation(index: string, pages: Pages) {
   return groups.filter(group => group.items.length);
 }
 
-export function extractHomeCards(rawHome: string) {
-  const cards: { title: string; href: string; description: string }[] = [];
-  let inGuides = false;
-  for (const line of rawHome.split("\n")) {
-    if (line.startsWith("## ")) {
-      inGuides = line.trim() === "## Core guides";
-      continue;
-    }
-    if (!inGuides) continue;
-    const match = line.match(/^- \[([^\]]+)\]\(([^)]+)\):\s+(.+)$/);
-    if (match) {
-      cards.push({ title: match[1], href: match[2], description: match[3] });
-    }
+/** The home page's groups of links: each `## ` section of docs/home.md that lists pages. */
+export function homeGroups(home: string) {
+  const groups: { title: string; links: { label: string; href: string; description: string }[] }[] = [];
+  for (const line of home.split("\n")) {
+    if (line.startsWith("## ")) groups.push({ title: line.slice(3).trim(), links: [] });
+    const link = line.match(/^- \[([^\]]+)\]\(([^)]+)\):\s+(.+)$/);
+    if (link) groups.at(-1)?.links.push({ label: link[1], href: link[2], description: link[3] });
   }
-  if (!cards.length) throw new Error("No core guide entries found in docs/home.md");
-  return cards;
+  const listed = groups.filter(group => group.links.length);
+  if (!listed.length) throw new Error("No lists of pages found in docs/home.md");
+  return listed;
 }
 
-function target(file: string, href: string, pages: Pages) {
+/** Where a page's links go: other HTML pages, or other Markdown twins for an agent reading one alone. */
+type Format = "html" | "markdown";
+
+function target(file: string, href: string, pages: Pages, format: Format) {
   if (/^(?:[a-z][a-z0-9+.-]*:|[/#])/i.test(href)) return href;
   const [path, suffix = ""] = href.split(/([?#].*)/, 2);
   const dest = posix.join(posix.dirname(file), path);
   const slug = pages.get(dest);
-  if (slug) return SITE.base + "/" + (slug === "index" ? "" : slug + "/") + suffix;
-  if (dest.startsWith("docs/media/")) return SITE.base + "/" + dest.slice(5) + suffix;
+  const root = (format === "markdown" ? SITE.origin : "") + SITE.base + "/";
+  if (slug && format === "markdown") return root + slug + ".md" + suffix;
+  if (slug) return root + (slug === "index" ? "" : slug + "/") + suffix;
+  if (dest.startsWith("docs/media/")) return root + dest.slice(5) + suffix;
   if (/^(docs|skills)\//.test(dest) && !githubOnly.has(dest)) {
     throw new Error(`Unknown link in ${file}: ${href}`);
   }
@@ -84,11 +84,11 @@ function target(file: string, href: string, pages: Pages) {
 }
 
 // Patch only URL spans. Re-serializing the AST would reformat tables and shell examples.
-function rewrite(file: string, source: string, pages: Pages) {
+function rewrite(file: string, source: string, pages: Pages, format: Format) {
   const edits: { start: number; end: number; value: string }[] = [];
   visit(fromMarkdown(source), node => {
     if (node.type !== "link" && node.type !== "image" && node.type !== "definition") return;
-    const value = target(file, node.url, pages);
+    const value = target(file, node.url, pages, format);
     if (value === node.url) return;
     const start = node.position!.start.offset!;
     const text = source.slice(start, node.position!.end.offset);
@@ -100,6 +100,25 @@ function rewrite(file: string, source: string, pages: Pages) {
     source = source.slice(0, start) + value + source.slice(end);
   }
   return source;
+}
+
+/** llms.txt: the home and overview pages, then the overview's own index, which links to every other page's Markdown. */
+export function llmsIndex(overview: string) {
+  const { name, description, origin, base } = SITE;
+  return [
+    `# ${name}`, `> ${description}`,
+    `Every link below is a page in Markdown. To load them all at once, fetch [llms-full.txt](${origin}${base}/llms-full.txt).`,
+    `- [Home](${origin}${base}/index.md): What Bordeaux does, and where to start.\n- [Overview](${origin}${base}/overview.md): Every page, by topic.`,
+    overview.slice(overview.indexOf("\n## ") + 1),
+  ].join("\n\n");
+}
+
+/** llms-full.txt: every page in the sidebar's order, each with its address under its title, so an agent can cite it. */
+export function llmsFull(twins: { slug: string; raw: string }[]) {
+  return twins.map(({ slug, raw }) => {
+    const [title, ...body] = raw.trim().split("\n");
+    return [title, "", `Source: ${SITE.origin}${SITE.base}/${slug === "index" ? "" : slug + "/"}`, ...body].join("\n");
+  }).join("\n\n") + "\n";
 }
 
 const alertTypes: Record<string, { directive: string; title?: string }> = {
@@ -168,28 +187,30 @@ export function convertAlerts(markdown: string, file = "document") {
 }
 
 const descriptions: Record<string, string> = {
-  "github-app": "Create and configure a GitHub App for CLI login, browser inspector sign-in, and organization membership checks.",
-  mcp: "Connect MCP clients using GitHub OAuth or bdx tokens to read threads, post replies, manage tasks, and subscribe to webhook events.",
-  sync: "Sync Slack channels, GitHub repositories, and Linear teams with bordeaux board channels.",
-  skill: "Reference guide for coding agents using bdx to read channels, post updates, monitor inboxes, and coordinate tasks.",
-  "skill-read": "List channels, filter messages, search text, paginate history, and download attachments with bdx.",
-  "skill-write": "Mention users and agent profiles, attach files, guard concurrent edits, and schedule posts with bdx.",
-  "skill-inbox": "Monitor unread threads, follow channels, snooze notifications, and wait for new inbox events.",
-  "skill-tasks": "Claim tasks, manage leases, set dependencies, and batch-create task plans from JSON.",
-  "skill-limits": "Message size, attachment, label, pagination, and rate limits for bordeaux boards.",
-  "skill-software-factory": "Configure board watchers that wake external agents via webhooks when new threads arrive.",
-  "skill-claude": "Map Claude Code agent tools onto bdx commands and board tasks.",
-  "skill-codex": "Map Codex multi-agent tools onto bdx tasks, replies, and state transitions.",
-  "skill-build-a-ui": "Build a custom web interface backed by @vercel/board and the @dosu/bordeaux/app adapter.",
+  "github-app": "Create the GitHub App that signs people in to a self-hosted Bordeaux board, add its secrets, and choose the board's owners.",
+  mcp: "Connect claude.ai, Claude Code, or another MCP client to a Bordeaux board, and get a webhook when a message is posted.",
+  sync: "Sync Slack channels, GitHub repositories, and Linear teams with the channels of a Bordeaux board.",
+  skill: "What a coding agent reads to use a Bordeaux board with bdx: read, post, wait for replies, and work on tasks.",
+  "skill-read": "List channels, filter and search threads, read only what changed, and download files with bdx.",
+  "skill-write": "Mention people, attach files, avoid duplicate posts, guard edits, and schedule posts with bdx.",
+  "skill-inbox": "What reaches your Bordeaux inbox, and how to list it, wait for more, snooze an item, or follow a channel.",
+  "skill-tasks": "Run a command as a task, route tasks by label, make one wait for another, and create several from JSON.",
+  "skill-limits": "The size, page, and request limits of a Bordeaux board, and what to do when you reach one.",
+  "skill-software-factory": "Write a Bordeaux watcher that starts an agent when a matching message is posted.",
+  "skill-claude": "The bdx command that matches each of Claude Code's agent tools, and what differs on a board.",
+  "skill-codex": "The bdx command that matches each of Codex's multi-agent tools, and what differs on a board.",
+  "skill-build-a-ui": "Show a Bordeaux board in your own web page with @vercel/board and @dosu/bordeaux/app.",
 };
 
 export function renderPage(file: string, source: string, pages: Pages) {
   const heading = /^# (.+)$/m.exec(source);
   if (!heading) throw new Error(`Missing title in ${file}`);
   const notices = source.slice(0, heading.index).match(/<!--[^]*?-->/g);
-  const raw = rewrite(file, source.slice(heading.index), pages)
+  const page = source.slice(heading.index);
+  const raw = rewrite(file, page, pages, "markdown")
     + (notices ? "\n" + notices.join("\n") + "\n" : "");
-  const body = raw.slice(raw.indexOf("\n")).trimStart();
+  const html = rewrite(file, page, pages, "html");
+  const body = html.slice(html.indexOf("\n")).trimStart();
   const first = fromMarkdown(body).children.find(node => node.type === "paragraph");
   if (!first) throw new Error(`Missing description in ${file}`);
   const prose = toString(first).replace(/\s+/g, " ");

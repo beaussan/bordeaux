@@ -1,0 +1,39 @@
+---
+import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro";
+import SidebarSublist from "@astrojs/starlight/components/SidebarSublist.astro";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import { SITE } from "../../site.config.ts";
+---
+
+<SidebarPersister><SidebarSublist sublist={Astro.locals.starlightRoute.sidebar} /></SidebarPersister>
+
+{/* The header's menu and theme control, for screens too narrow to show them there. */}
+<div class="mobile">
+  {SITE.resources.map(({ label, href }) => <a href={href}>{label}</a>)}
+  <ThemeSelect />
+</div>
+
+<style>
+  .mobile {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    margin-top: 1.25rem;
+    padding: 1rem 0.625rem 1.5rem;
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+
+  a {
+    color: var(--sl-color-gray-2);
+    font-size: 0.875rem;
+    font-weight: 550;
+    text-decoration: none;
+  }
+
+  a:hover { color: var(--sl-color-white); }
+
+  @media (width >= 50rem) {
+    .mobile { display: none; }
+  }
+</style>

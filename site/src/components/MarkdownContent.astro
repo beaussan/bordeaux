@@ -1,0 +1,6 @@
+---
+import MarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
+---
+
+{/* The home page lays out docs/home.md itself, in Landing.astro. */}
+{Astro.locals.starlightRoute.id !== "" && <MarkdownContent><slot /></MarkdownContent>}

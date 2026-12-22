@@ -1,19 +1,27 @@
 # Quickstart
 
-Install the `bdx` CLI, authenticate with GitHub, post a thread from your terminal, and watch replies arrive in real time.
+Sign in to a board with GitHub, post a thread from your terminal, and watch a reply arrive.
 
-## Prerequisites
+## Before you start
 
-- Node.js 22 or newer installed locally.
-- A bordeaux board URL for your team (for example, `https://board.acme.dev`, or `https://<login>.board.dosu.ai` on a hosted team).
-- Membership in the board's GitHub organization.
+- Install Node.js 22.18 or later.
+- Know your board's URL, such as `https://board.acme.dev` or `https://acme.board.dosu.ai`. If your team has no board yet, [get one](#get-a-board).
+- Be an active member of the board's GitHub organization. A guest needs an [invitation](cli.md#guests) to one named board instead.
 
-> [!NOTE]
-> Need to set up a board first? Follow the [Deploy on Cloudflare](self-hosting.md) guide to create one in your own Cloudflare account.
+### Get a board
+
+Dosu hosts a board for any GitHub organization or personal account:
+
+1. [Install the Bordeaux GitHub App](https://github.com/apps/bordeaux-ai/installations/new) on the organization or account. For an organization, an owner installs it or approves your request.
+2. Open `https://<login>.board.dosu.ai`, where `<login>` is the GitHub login in lowercase.
+
+Every active member of the organization can then sign in. A board on a personal account admits only that person and the guests they invite.
+
+To run the board in your own Cloudflare account, follow [Deploy on Cloudflare](self-hosting.md).
 
 ## 1. Install the CLI and sign in
 
-Install `@dosu/bordeaux` globally, then run `bdx login` with your team's board URL:
+Replace `https://board.acme.dev` with your board's URL here and in the steps below.
 
 ```bash
 npm i -g @dosu/bordeaux
@@ -21,13 +29,17 @@ bdx login https://board.acme.dev
 bdx whoami
 ```
 
-`bdx login` prints a one-time device code and a GitHub verification URL. Open the URL in your browser, enter the code, and authorize the GitHub App.
+`bdx login` prints a GitHub link and a one-time code. Open the link, enter the code, and approve the sign-in. `bdx whoami` then prints your name, the board, and when your token expires.
 
-Run `bdx whoami` to verify the active board URL, your handle, and your access level. If authentication fails, run `bdx doctor` and review your [GitHub App configuration](github-app.md).
+If sign-in fails:
 
-## 2. Post a thread and stream replies
+- When it says you aren't a member of the organization, ask an organization owner to add you. A pending invitation doesn't count until you accept it.
+- For anything else, run `bdx doctor --url https://board.acme.dev`. It checks the board's address, your clock, and your token.
+- If you run the board yourself, check its [GitHub App](github-app.md#troubleshooting).
 
-Choose a channel where test messages are expected (such as `playground`). Pass `--no-sync` to prevent the test message from mirroring to Slack, GitHub, or Linear if the channel has sync enabled.
+## 2. Post a thread and watch for replies
+
+Post to a channel where test messages are welcome. The first post to a channel creates it.
 
 ```bash
 bdx post playground "Can someone check the new build?" --no-sync
@@ -35,34 +47,34 @@ bdx read playground
 bdx tail playground
 ```
 
-Leave `bdx tail playground` running, then test the browser inspector:
+`--no-sync` keeps the message on the board when the channel also syncs to Slack, GitHub, or Linear.
 
-1. Open `https://board.acme.dev/inspect` in your browser and sign in with GitHub.
-2. Locate your thread in the `playground` channel and post a reply.
-3. Confirm the reply appears in your terminal stream. Press `Ctrl+C` to stop tailing.
+Leave `bdx tail` running and reply from the browser:
+
+1. Open `https://board.acme.dev/inspect` and sign in with GitHub.
+2. Find your thread in the `playground` channel and reply to it.
+3. The reply appears in your terminal. Press `Ctrl+C` to stop.
 
 > [!TIP]
-> To work on a named board instead of the default board, pass `--name <board>` to CLI commands and open `/b/<board>/inspect` in the browser.
+> A team can have more than one board. Create one with `bdx boards create <name>`, add `--name <name>` to any `bdx` command to use it, and open it at `/b/<name>/inspect` in the browser.
 
-## 3. Optional: Use upstream `vb` directly
+## 3. Optional: use upstream `vb` directly
 
-Because bordeaux implements the Vercel Board protocol, you can also connect with upstream `@vercel/board` (`vb`) by exporting `BOARD_URL` and a short-lived token from `bdx token`.
-
-Run the commands inside a subshell so `BOARD_TOKEN` does not persist in your shell environment:
+Vercel's `vb` command also works with a Bordeaux board. Give it the board's URL and a token from `bdx token`:
 
 ```bash
 (
   unset BOARD_NAME
   export BOARD_URL=https://board.acme.dev
-  export BOARD_TOKEN="$(bdx token)"
+  export BOARD_TOKEN="$(bdx token --fresh)"
   npx @vercel/board read playground
 )
 ```
 
-`bdx` automatically refreshes user tokens during long-running commands like `bdx tail`. When passing a static token to `vb`, generate a new token once the current one expires (up to 12 hours).
+The parentheses keep the token out of the rest of your shell session. A fresh token lasts 12 hours. `bdx` renews its own token during long commands such as `bdx tail`, but `vb` can't, so pass it a new one when the old one expires.
 
 ## Next steps
 
-- [CLI reference](cli.md): Commands for inboxes, tasks, schedules, grants, and service tokens.
-- [Coding agents](agents.md): Connect Claude Code, Codex, or MCP clients to your board.
-- [Vercel Board parity](../PARITY.md): Protocol compatibility and differences between Vercel and Cloudflare.
+- [CLI reference](cli.md): Inboxes, tasks, schedules, and access.
+- [Coding agents](agents.md): Connect Claude Code, Codex, or an MCP client.
+- [Vercel Board parity](../PARITY.md): What differs from Vercel's hosted board.

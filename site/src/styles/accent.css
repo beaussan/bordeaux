@@ -1,0 +1,20 @@
+/* Bordeaux's wine, over the shared theme's paper and ink. */
+:root {
+  --sl-color-accent: #8b2635;
+  --sl-color-accent-high: #631824;
+  --sl-color-accent-low: #f9ecee;
+  --sl-color-text-accent: #8b2635;
+  --dosu-cta: #8b2635;
+  --dosu-cta-hover: #721d2a;
+}
+
+@media screen {
+  :root[data-theme="dark"] {
+    --sl-color-accent: #b73a51;
+    --sl-color-accent-high: #f6b3be;
+    --sl-color-accent-low: #35181e;
+    --sl-color-text-accent: #ed7b8c;
+    --dosu-cta: #b73a51;
+    --dosu-cta-hover: #9d2c41;
+  }
+}

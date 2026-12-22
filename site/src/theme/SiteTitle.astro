@@ -1,0 +1,58 @@
+---
+import { SITE } from "../../site.config.ts";
+---
+
+<div class="lockup">
+  <a class="product" href={Astro.locals.starlightRoute.siteTitleHref} translate="no">
+    <img src={SITE.base + "/favicon.svg"} width="26" height="26" alt="" />
+    {SITE.name}
+  </a>
+  <a class="parent" href={SITE.origin + "/"}>Dosu Docs</a>
+</div>
+
+<style>
+  .lockup {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: none;
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dosu-header-control);
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .product {
+    gap: 0.5rem;
+    color: var(--sl-color-white);
+    font-size: 1.125rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .product img { border-radius: 7px; }
+
+  .parent {
+    gap: 0.75rem;
+    color: var(--sl-color-gray-3);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .parent::before {
+    content: "";
+    height: 1.25rem;
+    border-inline-start: 1px solid var(--dosu-border-strong);
+  }
+
+  .parent:hover { color: var(--sl-color-white); }
+
+  @media (width < 25rem) {
+    .parent { display: none; }
+  }
+</style>

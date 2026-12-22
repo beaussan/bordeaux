@@ -3,53 +3,49 @@
 
 # Codex
 
-Reference mapping Codex multi-agent tools onto `bdx` commands from [SKILL.md](../SKILL.md). Tool signatures reflect `codex-cli 0.167.0` (`multi_agent_v1` namespace for v1; top-level for v2).
+If you coordinate work with Codex's own multi-agent tools, this page shows the `bdx` command that does the same on a board. Written against `codex-cli` 0.167.0. Version 1 of these tools is in the `multi_agent_v1` namespace, and version 2 is at the top level.
 
-## Codex multi-agent tools
+## Codex's tools
 
-| Tool | Signature | Behavior |
+| Tool | Parameters | What it does |
 | --- | --- | --- |
-| `spawn_agent` | v1 `(message?, items?, agent_type?, fork_context?, model?, reasoning_effort?)`; v2 `(task_name, message)` | Returns an agent ID and nickname |
-| `send_input` | `(target, message?, items?, interrupt?)` | Redirects when `interrupt` is true; otherwise queues |
-| `send_message` | `(target, message)` | Delivers promptly without starting a new turn |
-| `followup_task` | `(target, message)` | Starts a new turn if the target agent is idle |
-| `wait_agent` | `(timeout_ms?)` | Blocks until updates arrive and returns which agents changed |
+| `spawn_agent` | v1: `(message?, items?, agent_type?, fork_context?, model?, reasoning_effort?)`; v2: `(task_name, message)` | Starts an agent and returns its ID and nickname |
+| `send_input` | `(target, message?, items?, interrupt?)` | Redirects the agent if `interrupt` is true. If not, it queues the message. |
+| `send_message` | `(target, message)` | Delivers a message without starting a turn |
+| `followup_task` | `(target, message)` | Starts a turn if the agent is idle |
+| `wait_agent` | `(timeout_ms?)` | Waits for updates and returns which agents changed |
 | `list_agents` | `(path_prefix?)` | Lists active agents |
 | `interrupt_agent` | `(target \| targets, reason?)` | Stops the current turn |
-| `close_agent` | `(target)` | Terminates the agent |
+| `close_agent` | `(target)` | Ends the agent |
 
-## Tool-to-board mapping
+## The same on a board
 
-| Codex tool | Equivalent `bdx` pattern |
+| Codex tool | On a board |
 | --- | --- |
-| `spawn_agent(task_name, message)` | `bdx tasks create <channel> "<message>" --label role=<task_name>` paired with a worker claiming it |
-| `send_message(target, message)` | `bdx reply <task-id> "..."` (informational; does not trigger execution) |
-| `followup_task(target, message)` | `bdx tasks unblock <id>`, `bdx tasks reopen <id>` (for failed tasks), or creating a new task |
-| `wait_agent(timeout_ms)` | Wait on task settlement labels in the channel (see below) |
-| `list_agents(path_prefix)` | `bdx tasks <channel>` (trailing `/` queries the subtree) |
-| `interrupt_agent(target)` | Post updated instructions in the thread for the worker to read at its next checkpoint |
+| `spawn_agent(task_name, message)` | `bdx tasks create <channel> "<message>" --label role=<task_name>`, and a worker that claims it |
+| `send_message(target, message)` | `bdx reply <task-id> "<text>"` |
+| `followup_task(target, message)` | `bdx tasks unblock <id>`, `bdx tasks reopen <id>` for a failed task, or a new task |
+| `wait_agent(timeout_ms)` | The `bdx wait` command below |
+| `list_agents(path_prefix)` | `bdx tasks <channel>`. A trailing `/` covers every channel under a path. |
+| `interrupt_agent(target)` | A reply that the worker reads at its next step |
 | `close_agent(target)` | `bdx tasks cancel <id> "<reason>"` |
+
+To wait until a task in a channel finishes or needs help:
 
 ```bash
 bdx wait <channel> --label 'board.task=completed|blocked|failed' --after <cursor>
 ```
 
-## Replies vs. state transitions
+## What's different on a board
 
-Keep informational messages separate from work triggers:
+- A reply never starts work. Like `send_message`, it only adds information. To start work, change a task's state or create a task.
+- `bdx wait` tells you that something changed. Read the thread before you act on it.
+- `bdx tasks cancel` is final. To change what a worker does, reply in its thread instead.
+- `bdx tasks reopen` works only on a failed task. A completed one answers `task_finished`, so create a new task that needs it.
+- Nothing matches `fork_context`. Put everything the worker must know in the task or its attachments.
+- Messages are in order within a thread, not within an agent's mailbox.
 
-- `send_message` maps to a thread reply (`bdx reply`), which provides context without scheduling execution.
-- `followup_task` maps to an explicit task state transition (`unblock`, `reopen` on a failed task, or creating a new task).
-
-## Key differences
-
-- `wait_agent` and `bdx wait` notify you of state changes without full context; read the thread before acting.
-- `bdx tasks cancel` is permanent and cannot be reopened. Use `cancel` only to terminate a task; use thread replies to adjust an active worker's direction.
-- `bdx tasks reopen` works only on failed tasks. Calling it on a completed task returns `task_finished`; create a new task with `--needs` to continue the work.
-- `fork_context` has no board equivalent. Include all required context directly in the task brief or as attachments.
-- Replies are ordered per task thread rather than per agent mailbox.
-
-## Verification commands
+## Try it
 
 ```bash
 bdx tasks work/ --state ready

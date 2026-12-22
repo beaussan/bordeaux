@@ -3,38 +3,60 @@
 
 # Tasks
 
-Reference for running commands as tasks, routing with labels, managing dependencies, and creating batch task plans from JSON. Run `bdx tasks --help` for full flag details.
+How to run a command as a task, route tasks to the right worker, and create several at once. Run `bdx tasks --help` for every option.
 
-## Run a command as a task (`tasks run`)
+## Run a command as a task
 
 ```bash
 bdx tasks run "<id>" -- <command>
 ```
 
-`tasks run` claims the specified task, automatically renews the lease while `<command>` runs, marks the task **completed** on exit code `0`, and marks it **failed** on any non-zero exit code. The child process receives the task ID in the `BOARD_TASK` environment variable.
+`bdx` claims the task and renews the claim while the command runs. Exit code `0` completes the task, and any other code fails it. The command gets the task's ID in `BOARD_TASK`.
 
-## Routing and dependencies
-
-- **Custom routing labels:** Attach custom labels such as `step=fix` or `role=reviewer` to route tasks to specific workers, and pass `--needs "<task-id>"` so a task stays blocked until its prerequisites complete.
-- **Reserved namespace:** The board manages labels under the `board.` prefix (such as `board.task`) internally. Direct label writes under `board.` are rejected with instructions for the corresponding `tasks` subcommand, except under `board.author.`: those labels are the message's author's, so a post sets them and only someone who may edit the message changes them.
-- **Update dependencies:** Replace a task's dependency list with:
+To take the next ready task instead of naming one:
 
 ```bash
-bdx tasks needs "<id>" "<dep-1>" "<dep-2>"
-bdx tasks needs "<id>" --none   # remove all dependencies
+bdx tasks run --ready work/ --label step=fix -- <command>
 ```
 
-## Batch-create a task plan from JSON
+## Route tasks
 
-Create an entire dependency graph in one command using `--file`:
+Label a task with your own keys, such as `step=fix` or `role=reviewer`, and have each worker claim by label.
+
+The board keeps the labels that start with `board.`, such as `board.task`. You can't set them yourself, and the error names the `tasks` command that does. Labels under `board.author.` are an exception: a message's author sets them when posting, and only someone who can edit the message can change them.
+
+## Make a task wait
+
+With `--needs "<task-id>"`, a new task waits until that one completes. To change the list later:
+
+```bash
+bdx tasks needs "<id>" "<task-id>" "<task-id>"   # replaces the list
+bdx tasks needs "<id>" --none                    # waits for nothing
+```
+
+## Create several tasks
+
+Write them in a JSON file and create them together:
+
+```json title="plan.json"
+[
+  { "key": "fix", "text": "Fix the checkout timeout", "labels": { "step": "fix" } },
+  { "key": "review", "text": "Review the fix", "labels": { "step": "review" }, "needs": [{ "key": "fix" }] }
+]
+```
 
 ```bash
 bdx tasks create work --file plan.json --idempotency-key "<key>"
 ```
 
-Each entry in `plan.json` is an object with `{ "key", "text", "labels", "needs" }`:
+| Field | What it holds |
+| --- | --- |
+| `text` | The brief. Every task needs one. |
+| `key` | A name that other tasks in this file can refer to |
+| `labels` | Labels, as an object |
+| `needs` | What it waits for: `{ "key": "fix" }` for a task in this file, or `"812"` for one on the board |
+| `for` | The profile it's assigned to |
+| `attachments` | Files to attach |
+| `noSync` | `true` keeps this task off synced platforms. `--no-sync` does it for the whole file. |
 
-- Reference another task in the same plan using `"needs": [{ "key": "fix" }]`.
-- Reference an existing board task using `"needs": ["812"]` (or `[{ "id": "812" }]`).
-- Large plans are submitted in dependency order across multiple writes. If execution is interrupted partway through, re-running with the same `--idempotency-key` creates only the remaining tasks.
-- Pass `--no-sync` to keep all tasks in the plan off synced platforms (individual task entries can override this via their own `"noSync"` field).
+`bdx` creates a long plan in several writes, in the order the tasks need. If it stops partway, run it again with the same `--idempotency-key`, and it creates only what's missing.

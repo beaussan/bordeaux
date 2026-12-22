@@ -255,7 +255,8 @@ data: <event view>
 When filtered-out events advanced the cursor, it sends a bare `id: <cursor>` line. It sends
 `: ping` every 15 seconds and closes at `streamMaxMs`. **Δ** bordeaux sets `streamMaxMs` to
 15 minutes, where upstream defaults to 280 seconds to fit Vercel's function limit. Access is
-re-checked on every page.
+re-checked on every page. **As built:** nothing sets `streamMaxMs`, so a stream closes after
+upstream's 280 seconds and the client reconnects.
 
 **Matching.** With filters, an event is delivered when its message matched **before or after**
 the event. Events not about a message (`channel.created`, `thread.synced`, `actor.seen`) appear

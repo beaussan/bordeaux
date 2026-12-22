@@ -1,0 +1,196 @@
+---
+import MobileMenuToggle from "virtual:starlight/components/MobileMenuToggle";
+import Search from "virtual:starlight/components/Search";
+import Sidebar from "virtual:starlight/components/Sidebar";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import { SITE } from "../../site.config.ts";
+
+const pathname = Astro.url.pathname.replace(/\/?$/, "/");
+const links = SITE.nav.map(({ label, slug }) => ({ label, href: `${SITE.base}/${slug}/` }));
+---
+
+<div class="masthead">
+  <SiteTitle />
+  <nav aria-label="Site" class="print:hidden">
+    {links.map(({ label, href }) => (
+      <a href={href} aria-current={pathname === href ? "page" : pathname.startsWith(href) ? "true" : undefined}>{label}</a>
+    ))}
+    <details>
+      <summary>
+        Resources
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" />
+        </svg>
+      </summary>
+      <div class="panel">
+        {SITE.resources.map(({ label, href, note }) => <a href={href}>{label}<small>{note}</small></a>)}
+      </div>
+    </details>
+  </nav>
+  <div class="search print:hidden"><Search /></div>
+  <div class="theme print:hidden"><ThemeSelect /></div>
+  {!Astro.locals.starlightRoute.hasSidebar && (
+    <div class="home-menu md:sl-hidden">
+      <MobileMenuToggle />
+      <nav aria-label="Pages" popover="auto" id="starlight__sidebar">
+        <div class="sidebar-content"><Sidebar /></div>
+      </nav>
+    </div>
+  )}
+</div>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>(".masthead details")!;
+  for (const type of ["pointerdown", "focusin"]) {
+    document.addEventListener(type, (event) => {
+      if (!menu.contains(event.target as Node)) menu.open = false;
+    });
+  }
+  // The home page's menu covers the page, so it closes when focus moves on to what's under it.
+  const home = document.querySelector<HTMLElement>(".home-menu");
+  document.addEventListener("focusin", (event) => {
+    const popover = home?.querySelector<HTMLElement>("[popover]");
+    if (home && popover?.matches(":popover-open") && !home.contains(event.target as Node)) popover.hidePopover();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.open) {
+      menu.open = false;
+      menu.querySelector("summary")!.focus();
+    }
+  });
+</script>
+
+<style>
+  .masthead,
+  .masthead > nav,
+  summary,
+  .search {
+    display: flex;
+    align-items: center;
+  }
+
+  .masthead {
+    height: 100%;
+    gap: clamp(1rem, 2.35vw, 2.5rem);
+    color: var(--sl-color-gray-2);
+    font: 550 0.875rem/1.5 var(--sl-font);
+  }
+
+  .masthead > nav {
+    position: relative;
+    gap: clamp(0.875rem, 1.6vw, 1.625rem);
+    height: var(--sl-nav-height);
+  }
+
+  .masthead > nav a,
+  summary {
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  /* The active link's underline sits on the header's own border. */
+  .masthead > nav > a {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    border-block: 2px solid transparent;
+  }
+
+  .masthead > nav > a[aria-current] {
+    color: var(--sl-color-text-accent);
+    border-block-end-color: currentColor;
+  }
+
+  summary {
+    cursor: pointer;
+    list-style: none;
+    gap: 0.25rem;
+  }
+
+  summary::-webkit-details-marker { display: none; }
+
+  .masthead > nav a:not([aria-current]):hover,
+  summary:hover,
+  details[open] summary { color: var(--sl-color-white); }
+
+  .panel {
+    position: absolute;
+    top: calc(100% - 0.25rem);
+    inset-inline-end: 0;
+    width: 17rem;
+    padding: 0.375rem;
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.75rem;
+    box-shadow: var(--dosu-shadow);
+  }
+
+  .panel a {
+    display: grid;
+    padding: 0.625rem;
+    border-radius: 6px;
+    color: var(--sl-color-white);
+  }
+
+  .panel a:hover { background: var(--dosu-surface-hover); }
+
+  small {
+    color: var(--sl-color-gray-2);
+    font-size: 0.8125rem;
+    font-weight: 450;
+  }
+
+  .search {
+    flex: 1;
+    justify-content: flex-end;
+  }
+
+  .search :global(button[data-open-modal]) {
+    max-width: 17rem;
+    height: var(--dosu-header-control);
+    background: var(--dosu-surface-subtle);
+    border-color: var(--dosu-border-strong);
+    border-radius: var(--dosu-control-radius);
+  }
+
+  /* The sidebar holds the same pages, so the links are what gives way first. */
+  @media (50rem <= width < 66rem) {
+    .masthead > nav > a { display: none; }
+  }
+
+  @media (width < 50rem) {
+    .masthead { gap: 0.5rem; }
+
+    .masthead > nav,
+    .theme { display: none; }
+
+    .search :global(button[data-open-modal]) {
+      background: transparent;
+      width: var(--dosu-header-control);
+      padding: 0;
+      justify-content: center;
+    }
+
+    .home-menu { width: calc(var(--sl-menu-button-size) + var(--sl-nav-gap) - 0.5rem); }
+
+    .home-menu nav {
+      inset: var(--sl-nav-height) 0 0;
+      margin: 0;
+      width: 100%;
+      height: auto;
+      padding: 0;
+      overflow: auto;
+      border: none;
+      background: var(--sl-color-bg);
+      font-weight: 400;
+    }
+  }
+
+  /* `print:hidden` is in a cascade layer, so the rules above win over it. */
+  @media print {
+    .masthead > nav,
+    .search { display: none; }
+  }
+</style>

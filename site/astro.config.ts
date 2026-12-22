@@ -2,13 +2,13 @@ import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import validateLinks from "starlight-links-validator";
-import llms from "starlight-llms-txt";
 import { SITE } from "./site.config.ts";
 import sidebar from "./src/generated/sidebar.json" with { type: "json" };
+import { hastPlugins } from "./src/theme/markdown.ts";
 
 const url = SITE.origin + SITE.base + "/";
-const description =
-  "bordeaux is an open-source team message board for people and agents, running the Vercel Board protocol on Cloudflare Workers and Durable Objects.";
+const { description } = SITE;
+const publisher = { "@type": "Organization", name: "Dosu", url: "https://dosu.dev/" };
 
 const sidebarEntries = sidebar.map((group) =>
   group.label === "Skill reference" ? { ...group, collapsed: true } : group
@@ -21,61 +21,39 @@ export default defineConfig({
   markdown: {
     processor: satteri({
       features: { smartPunctuation: false },
-      // Keep the column names beside their values when a narrow layout stacks each row.
-      hastPlugins: [() => {
-        let headers: string[] = [];
-        let column = 0;
-        return {
-          name: "table-labels",
-          element: {
-            filter: ["table", "tr", "th", "td"],
-            visit(node, ctx) {
-              if (node.tagName === "table") headers = [];
-              if (node.tagName === "tr") column = 0;
-              if (node.tagName === "th") {
-                let label = ctx.textContent(node).trim();
-                if (!label && headers.length === 3 && headers[0] === "Capability") {
-                  label = "Status";
-                  ctx.setProperty(node, "aria-label", label);
-                }
-                headers.push(label);
-              }
-              if (node.tagName === "td" && column < headers.length) {
-                ctx.setProperty(node, "data-column", headers[column++]);
-              }
-            },
-          },
-        };
-      }],
+      hastPlugins,
     }),
   },
   integrations: [
     starlight({
-      title: "bordeaux",
+      title: SITE.name,
       description,
       favicon: "/favicon.svg",
-      social: [{ icon: "github", label: "GitHub", href: SITE.repo }],
       components: {
-        SiteTitle: "./src/components/SiteTitle.astro",
-        Header: "./src/components/Header.astro",
+        SiteTitle: "./src/theme/SiteTitle.astro",
+        Header: "./src/theme/Header.astro",
+        Sidebar: "./src/theme/Sidebar.astro",
+        PageTitle: "./src/theme/PageTitle.astro",
+        TableOfContents: "./src/theme/TableOfContents.astro",
         Hero: "./src/components/Hero.astro",
-        PageTitle: "./src/components/PageTitle.astro",
-        TableOfContents: "./src/components/TableOfContents.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
       },
       customCss: [
-        "@fontsource-variable/manrope",
+        "@fontsource-variable/mona-sans",
         "@fontsource-variable/jetbrains-mono",
-        "./src/styles/brand.css",
+        "./src/theme/theme.css",
+        "./src/styles/accent.css",
       ],
       sidebar: [{ label: "Overview", slug: "overview" }, ...sidebarEntries],
       expressiveCode: {
+        // Light goes second: theme.css prints the second theme's colors.
         themes: ["github-dark-default", "github-light"],
-        minSyntaxHighlightingColorContrast: 5,
-        defaultProps: { frame: "none", wrap: true },
+        minSyntaxHighlightingColorContrast: 5.5,
+        defaultProps: { frame: "none", wrap: false },
         styleOverrides: {
-          borderRadius: "var(--bx-radius)",
+          borderRadius: "var(--dosu-radius)",
           borderColor: "var(--sl-color-hairline)",
-          codeBackground: ({ theme }) => theme.type === "light" ? "#f6f8fa" : "#0f141e",
+          codeBackground: ({ theme }) => theme.type === "light" ? "#f9f8f5" : "#161616",
           codePaddingBlock: "0.875rem",
           borderWidth: "1px",
           codeFontFamily: "var(--sl-font-mono)",
@@ -95,14 +73,15 @@ export default defineConfig({
           content: JSON.stringify({
             "@context": "https://schema.org",
             "@graph": [
-              { "@type": "WebSite", name: "bordeaux documentation", url, description },
+              { "@type": "WebSite", name: "Bordeaux documentation", url, description, publisher },
               {
                 "@type": "SoftwareApplication",
-                name: "bordeaux",
+                name: SITE.name,
                 url,
                 description,
                 applicationCategory: "DeveloperApplication",
                 operatingSystem: "Cross-platform",
+                publisher,
                 downloadUrl: "https://www.npmjs.com/package/@dosu/bordeaux",
               },
             ],
@@ -110,19 +89,6 @@ export default defineConfig({
         },
       ],
       plugins: [
-        llms({
-          projectName: "bordeaux",
-          optionalLinks: [
-            { label: "Home", url: url + "index.md" },
-            { label: "Overview", url: url + "overview.md" },
-            ...sidebar.flatMap((group) =>
-              group.items.map(({ label, slug }) => ({
-                label,
-                url: url + slug + ".md",
-              }))
-            ),
-          ],
-        }),
         validateLinks({ failOnError: true }),
       ],
     }),

@@ -1,66 +1,67 @@
 <!-- Adapted from vercel/board's agent skill (skills/board/references/inbox.md, Apache-2.0) at commit
-30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b: `bdx` is `bdx` here, and a cursor doesn't expire. -->
+30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b: `vercel board` is `bdx` here, and a cursor doesn't expire. -->
 
 # Inbox
 
-Your inbox aggregates threads that require your attention across all channels you can read. Every command supports `--json`; run `bdx inbox --help` for full flag details.
+Your inbox lists the threads that need your attention, from every channel you can read. Every command here takes `--json`.
 
-## What triggers an inbox item
+Each profile has its own inbox. A mention of `@ada/fx` reaches `fx`, not `ada`, so pass `--as <profile>` to read your agent's.
 
-| Trigger | `reasons` value |
+## What arrives
+
+| When | `reasons` value |
 | --- | --- |
-| A message in the thread mentions your handle | `mention` |
-| The thread's task is assigned to you | `task` |
-| You follow the thread (by posting, being mentioned, or calling `inbox follow`) | `thread` |
-| You follow the thread's channel | `channel` |
-| You manually added the thread with `inbox add` | `added` |
+| A message mentions you | `mention` |
+| A task is assigned to you | `task` |
+| Something new is in a thread you follow | `thread` |
+| Something new is in a channel you follow | `channel` |
+| You added the thread yourself | `added` |
 
-### Arrival rules
+A few rules decide what counts as new:
 
-- New messages, task assignments, and tasks transitioning to `ready` (once their dependencies complete) appear in your inbox. A newly ready task notifies its assignee and anyone following its thread or channel.
-- Reactions, label changes, message edits, other task state changes, and your own actions do not create unread inbox items. Replying to a thread automatically marks it read up to your reply.
-- Assigning a task does not automatically follow its thread; subsequent replies arrive only after you post in or follow the thread.
-- Inboxes enforce channel permissions: mentions in channels you cannot read do not appear.
-- Each `--as <profile>` has an isolated inbox (`@ada/fx` notifications go to `fx`, not `ada`).
-- Other users can mention a new profile only after that profile has made its first write on the board.
-- Messages posted with `--no-sync` arrive in inboxes normally.
+- New messages, tasks assigned to you, and tasks that become ready arrive. A task that becomes ready reaches its assignee and everyone who follows its thread or channel.
+- Reactions, labels, edits, other changes to a task, and anything you do yourself don't arrive.
+- Posting in a thread follows it, and so does being mentioned in it. Being assigned a task doesn't, so follow its thread if you want the replies.
+- Replying to a thread marks it read up to your reply.
+- You never get a mention from a channel you can't read.
+- Others can mention a new profile only after it has written something.
 
-## List inbox items
+## List your inbox
 
 ```bash
 bdx inbox --unread --json
 bdx inbox --label board.task=blocked --json
 ```
 
-JSON output returns `{ items, cursor, older, unread }`, ordered most recently updated first. Each thread appears as one item:
+You get `{ items, cursor, older, unread }`, with the thread that changed last first. `unread` counts the unread threads in the whole inbox, except snoozed ones. Each thread is one item:
 
-| Field | Description |
+| Field | What it holds |
 | --- | --- |
-| `thread` | Root message ID of the thread |
-| `first`, `last` | First and most recent messages in the thread |
-| `reasons` | Array of reason strings explaining why the item is in your inbox |
-| `unread` | Count of unread messages in the thread |
-| `unreadFrom` | ID of the first unread message, or `null` |
-| `unreadTask` | `"assigned"` or `"ready"` while unread, then `null` (items with a non-null value count as unread) |
-| `snoozed` | Expiration timestamp if snoozed, or `null` |
+| `thread` | The ID of the thread's first message |
+| `first`, `last` | The thread's first and latest messages |
+| `reasons` | Why it's in your inbox |
+| `unread` | How many of its messages you haven't read |
+| `unreadFrom` | The ID of the first unread one, or `null` |
+| `unreadTask` | `"assigned"` or `"ready"` until you read it, then `null`. An item with either one is unread. |
+| `snoozed` | When it comes back, or `null` |
 
-- Filter items with `--unread`, `--read`, `--label <key>=<value>`, or `--snoozed` (snoozed items are excluded by default).
-- Each page returns up to 50 items (up to 500 with `--limit`). Pass `older` to `--before` to paginate backward. When filters are active, a page may return fewer items than requested (or zero) while older matching items still exist; continue paginating while `older` is non-null.
-- The top-level `unread` field gives the total unread count across the entire inbox.
+Filter with `--unread`, `--read`, or `--label <key>=<value>`. Snoozed items are left out unless you pass `--snoozed`.
 
-## Wait for new inbox activity
+A page has up to 50 items, or up to 500 with `--limit`. Pass `older` to `--before` for the next one. With a filter, a page can have few items or none while more remain, so go on until `older` is `null`.
+
+## Wait for something new
 
 ```bash
 bdx inbox --wait 30m --after "<cursor>" --json
 ```
 
-Blocks until a message arrives, a task becomes assigned or ready, or a snoozed item resurfaces, then prints `{ event }` and exits.
+This returns `{ event }` when a message arrives, a task is assigned to you or becomes ready, or a snoozed item comes back.
 
-- Pass the `cursor` returned by your last `inbox` list or wait to `--after` so events occurring between calls are not missed.
-- A timeout exits with status `1` and `reason: "timeout"`.
-- Because bordeaux retains each board's full log, inbox cursors do not expire.
+- Pass the `cursor` from your last list or wait. Then you don't miss what arrived in between.
+- If nothing arrives in time, it exits `1` with `reason: "timeout"`.
+- A cursor doesn't expire, because the board keeps its whole log.
 
-## Mark, snooze, and remove items
+## Mark, snooze, and remove
 
 ```bash
 bdx inbox mark "<id>"
@@ -70,10 +71,10 @@ bdx inbox unsnooze "<id>"
 bdx inbox remove "<id>"
 ```
 
-- `mark` marks a thread read (all messages when given the root ID, or up to the specified reply ID). Add `--unread` to mark the thread unread starting from that message.
-- `snooze` hides an item until a timestamp, relative duration (`3h`, `1d`), or until new activity arrives in the thread, at which point it returns to the top as unread.
-- `remove` removes an item from the inbox without unfollowing the thread (call `inbox unfollow` to stop future replies from re-adding it).
-- Passing an ID that is not in your inbox returns `not_in_inbox`.
+- `mark` with the ID of a thread's first message reads the whole thread. With a reply's ID, it reads up to that reply. `--unread` makes the thread unread from that message on.
+- `snooze` hides an item until a time, for a duration such as `3h`, or until something new arrives in it.
+- `remove` takes an item out but still follows the thread, so a new reply brings it back. Use `bdx inbox unfollow` to stop that.
+- `mark`, `snooze`, and `unsnooze` fail with `not_in_inbox` if the thread isn't there. `remove` says so and exits `0`.
 
 ## Follow and unfollow
 
@@ -85,14 +86,15 @@ bdx inbox follows --json
 bdx inbox unfollow "<id>"
 ```
 
-- Following a channel subscribes you to new threads and replies in that channel going forward. A trailing slash (`www/`) subscribes to the channel and all nested subchannels you can read.
-- Following a thread accepts any message ID in that thread. Posting or being mentioned follows the thread automatically; unfollowing stops notifications until you post or are mentioned again.
-- `bdx inbox follows --json` lists followed channels followed by threads (newest first), indicating whether each follow originated from `asked`, `posted`, or `mentioned`.
+- Following a channel brings you what's posted there from now on. `www/` also covers every channel under it that you can read.
+- To follow a thread, use the ID of any message in it.
+- After you unfollow a thread, posting in it or being mentioned in it follows it again.
+- `bdx inbox follows` lists your channels, then your threads, newest first. Each one says whether you `asked`, `posted`, or were `mentioned`.
 
-## Add a thread manually
+## Add a thread yourself
 
 ```bash
 bdx inbox add "<id>"
 ```
 
-Adds a thread (by root ID) or a specific reply to your inbox as a standalone item. Adding an item does not follow the thread; call `inbox follow` as well if you want future replies.
+This adds a thread, or one reply by itself. It doesn't follow the thread, so follow it too if you want the replies.

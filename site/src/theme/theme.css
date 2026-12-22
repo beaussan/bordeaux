@@ -1,0 +1,415 @@
+/*
+ * The Dosu docs theme: paper and ink surfaces, Mona Sans, and the page layout.
+ * The dark colors are for screens only, so a page printed from the dark theme has dark text.
+ * Nothing here belongs to one product. A site sets its accent in its own file, the same way:
+ * --sl-color-accent, -accent-high, -accent-low, -text-accent, --dosu-cta, --dosu-cta-hover.
+ */
+:root {
+  --sl-font: "Mona Sans Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --sl-color-black: #fffefc;
+  --sl-color-white: #1c1c1c;
+  --sl-color-gray-1: #34322f;
+  --sl-color-gray-2: #5c5852;
+  --sl-color-gray-3: #69645e;
+  --sl-color-gray-4: #97948d;
+  --sl-color-gray-5: #e6e3da;
+  --sl-color-gray-6: #f5f3ec;
+  --sl-color-text: var(--sl-color-gray-1);
+  --sl-color-bg: var(--sl-color-black);
+  --sl-color-bg-nav: var(--sl-color-bg);
+  --sl-color-bg-sidebar: var(--sl-color-bg);
+  --sl-color-bg-inline-code: var(--dosu-surface-hover);
+  --sl-color-hairline: var(--sl-color-gray-5);
+  --sl-color-hairline-light: var(--sl-color-gray-5);
+  --sl-color-hairline-shade: var(--sl-color-gray-5);
+  --dosu-surface-subtle: #f9f8f5;
+  --dosu-surface-hover: #f5f3ec;
+  --dosu-border-strong: #d6d2c9;
+  --dosu-code: #f9f8f5;
+  --dosu-shadow: 0 12px 36px #1c1c1c1f;
+
+  --sl-nav-height: 4rem;
+  --sl-menu-button-size: var(--dosu-header-control);
+  --dosu-header-control: 2.25rem;
+  --dosu-control-radius: 0.375rem;
+  --dosu-radius: 0.5rem;
+  --sl-sidebar-width: 16rem;
+  --sl-content-width: 48rem;
+  --sl-line-height: 1.65;
+  --sl-line-height-headings: 1.25;
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1rem;
+}
+
+@media screen {
+  :root[data-theme="dark"] {
+    --sl-color-black: #0e0e0e;
+    --sl-color-white: #f2f1ee;
+    --sl-color-gray-1: #dfddd7;
+    --sl-color-gray-2: #b9b6af;
+    --sl-color-gray-3: #a39f98;
+    --sl-color-gray-4: #64615a;
+    --sl-color-gray-5: #30302e;
+    --sl-color-gray-6: #161616;
+    --dosu-surface-subtle: #161616;
+    --dosu-surface-hover: #242421;
+    --dosu-border-strong: #3b3a37;
+    --dosu-code: #161616;
+    --dosu-shadow: 0 12px 36px #0008;
+  }
+}
+
+@media (50rem <= width < 72rem) {
+  :root { --sl-sidebar-width: 14rem; }
+}
+
+@media (width < 50rem) {
+  :root { --sl-nav-height: 3.5rem; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-color-text-accent);
+  outline-offset: 2px;
+}
+
+#starlight__search input:focus {
+  outline: none;
+  border: 2px solid var(--sl-color-text-accent);
+}
+
+.sl-menu-button {
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--dosu-control-radius);
+  background: transparent;
+  color: var(--sl-color-white);
+  box-shadow: none;
+}
+
+main :is(h1, h2, h3, h4) {
+  color: var(--sl-color-white);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+main h1 {
+  font-size: var(--sl-text-h1);
+  letter-spacing: -0.03em;
+}
+
+main [hidden] { display: none; }
+
+/* JetBrains Mono joins :// and -- into one glyph, which hides what to type. */
+:is(code, pre, kbd) { font-variant-ligatures: none; }
+
+main .sl-container { margin-inline: auto; }
+
+/* Sidebar */
+.sidebar-content { padding: 1.25rem 0.75rem; }
+.sidebar-content .top-level > li + li { margin-top: 0.75rem; }
+
+.sidebar-content .top-level :is(summary, a) {
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.625rem;
+  min-height: 2rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  border-radius: var(--dosu-control-radius);
+  color: var(--sl-color-gray-2);
+}
+
+.sidebar-content .large,
+.right-sidebar-panel h2 {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--sl-color-white);
+}
+
+.sidebar-content .top-level ul li {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.sidebar-content .top-level :is(summary, a):hover {
+  background: var(--dosu-surface-hover);
+  color: var(--sl-color-white);
+}
+
+.sidebar-content .top-level a[aria-current="page"],
+.sidebar-content .top-level a[aria-current="page"]:is(:hover, :focus),
+.right-sidebar-panel a[aria-current="true"] {
+  background: color-mix(in srgb, var(--sl-color-accent) 9%, transparent);
+  border-radius: 0 5px 5px 0;
+  box-shadow: inset 2px 0 var(--sl-color-text-accent);
+  color: var(--sl-color-text-accent);
+  font-weight: 600;
+}
+
+@media (50rem <= width < 72rem) {
+  .sidebar-content { padding-inline: 0.5rem; }
+}
+
+@media (width < 50rem) {
+  .sidebar-content { padding: 0.75rem 1rem; }
+}
+
+/* On this page */
+.right-sidebar-panel { padding-block: 1.75rem; }
+
+.right-sidebar-panel h2 {
+  margin-inline-start: 0.625rem;
+  line-height: 1.5rem;
+}
+
+.right-sidebar-panel a {
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  color: var(--sl-color-gray-3);
+  border-inline-start: 0;
+  border-radius: var(--dosu-control-radius);
+  padding-inline: calc(0.625rem + var(--depth) * 0.875rem) 0.5rem;
+  padding-block: 0.3125rem;
+}
+
+.right-sidebar-panel a:hover { color: var(--sl-color-white); }
+
+/* The title and body occupy separate Starlight panels. */
+main .content-panel:has(.dosu-page-header) { padding-block: 2rem 1rem; }
+
+main .content-panel + .content-panel {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (width < 50rem) {
+  main .content-panel:has(.dosu-page-header) { padding-top: 1.25rem; }
+}
+
+/* Prose */
+.sl-markdown-content {
+  container-type: inline-size;
+  color: var(--sl-color-gray-1);
+  overflow-wrap: anywhere;
+}
+
+.sl-markdown-content > :is(p, ul, ol) { max-width: 72ch; }
+
+.sl-markdown-content > p:first-child {
+  font-size: 1.0625rem;
+  color: var(--sl-color-gray-2);
+  text-wrap: pretty;
+}
+
+.sl-markdown-content :is(h2, h3) { text-wrap: pretty; }
+.sl-markdown-content .sl-heading-wrapper + :is(p, ul, ol) { margin-top: 0.75rem; }
+.sl-markdown-content strong { font-weight: 650; }
+
+.sl-markdown-content a {
+  color: var(--sl-color-text-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:hover { text-decoration-color: currentColor; }
+
+.sl-markdown-content :not(pre) > code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.875em;
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+  background: var(--sl-color-bg-inline-code);
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+
+.sl-markdown-content .whole { white-space: nowrap; }
+
+/* Tables. `data-column` repeats the column's name, for rows stacked in a narrow layout. */
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  margin-block: 1.25rem;
+}
+
+.sl-markdown-content :is(th, td) {
+  vertical-align: top;
+  text-align: start;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content th {
+  overflow-wrap: normal;
+  font-size: 0.84375rem;
+  font-weight: 650;
+  background: var(--dosu-surface-subtle);
+  color: var(--sl-color-white);
+  border-top: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content td code { font-size: 0.8125rem; }
+.sl-markdown-content th:first-child:nth-last-child(2) { width: 35%; }
+.sl-markdown-content th:first-child:nth-last-child(3) { width: 26%; }
+.sl-markdown-content th:first-child:nth-last-child(4) { width: 23%; }
+.sl-markdown-content th:nth-child(2):nth-last-child(3) { width: 33%; }
+.sl-markdown-content table:has(td[data-column="Command"]) {
+  th:first-child:nth-last-child(2) { width: 42%; }
+  th:first-child:nth-last-child(3) { width: 37%; }
+}
+
+.sl-markdown-content :is(th[aria-label="Status"], td[data-column="Status"]) {
+  text-align: center;
+  width: 2.5rem;
+  font-weight: 700;
+}
+
+@container (width < 33rem) {
+  .sl-markdown-content table:has(th:nth-child(3), td:first-child code) {
+    display: block;
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+
+    :is(tbody, tr, td) {
+      display: block;
+      width: auto;
+      text-align: start;
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+
+    tr {
+      padding-block: 0.875rem;
+      border-block-start: 1px solid var(--sl-color-hairline);
+    }
+
+    td + td { margin-top: 0.625rem; }
+
+    td::before {
+      display: block;
+      content: attr(data-column);
+      content: attr(data-column) / "";
+      color: var(--sl-color-gray-2);
+      font-size: 0.8125rem;
+      font-weight: 650;
+    }
+  }
+}
+
+/* Asides */
+.starlight-aside {
+  padding: 0.95rem 1.125rem;
+  margin-block: 1.25rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-inline-start: 3px solid var(--sl-color-accent);
+  border-radius: var(--dosu-radius);
+  font-size: 0.9375rem;
+  background: transparent;
+}
+
+.starlight-aside--caution { border-inline-start-color: #d97706; }
+.starlight-aside--danger { border-inline-start-color: #dc2626; }
+
+.starlight-aside .starlight-aside__title {
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--sl-color-white);
+}
+
+.starlight-aside__title svg { display: none; }
+
+/* Code samples: a header with the sample's title or language, and a copy button that stays put. */
+.expressive-code figure.frame {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: var(--dosu-radius);
+  overflow: hidden;
+  background: var(--dosu-code);
+}
+
+.expressive-code figure.frame pre {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  outline-offset: -3px;
+}
+
+.expressive-code .frame figcaption.header {
+  display: flex;
+  align-items: center;
+  height: 2.5rem;
+  padding-inline: 1rem 3.5rem;
+  background: var(--sl-color-bg);
+  border-bottom: 1px solid var(--sl-color-hairline);
+  color: var(--sl-color-gray-2);
+  font: 600 0.8125rem var(--sl-font);
+}
+
+.expressive-code .frame .header .title {
+  all: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expressive-code .frame .header .title::after { content: none; }
+.expressive-code .header:not(:has(.title))::before { content: "Text"; }
+.expressive-code .header:not(:has(.title)):has(+ pre:is([data-language="sh"], [data-language="bash"], [data-language="shell"]))::before { content: "Shell"; }
+.expressive-code .header:not(:has(.title)):has(+ pre:is([data-language="json"], [data-language="jsonc"]))::before { content: "JSON"; }
+.expressive-code .header:not(:has(.title)):has(+ pre:is([data-language="ts"], [data-language="typescript"]))::before { content: "TypeScript"; }
+.expressive-code .header:not(:has(.title)):has(+ pre[data-language="yaml"])::before { content: "YAML"; }
+.expressive-code .header:not(:has(.title)):has(+ pre[data-language="toml"])::before { content: "TOML"; }
+.expressive-code .header:not(:has(.title)):has(+ pre[data-language="python"])::before { content: "Python"; }
+.expressive-code .header:not(:has(.title)):has(+ pre[data-language="markdown"])::before { content: "Markdown"; }
+
+.expressive-code .frame .copy {
+  top: 0.225rem;
+  inset-inline-end: 0.5rem;
+}
+
+.expressive-code .frame .copy button { opacity: 1; }
+
+.expressive-code .frame .copy button::before {
+  background: transparent;
+  border: none;
+}
+
+/* Previous and next */
+.pagination-links a {
+  border-radius: var(--dosu-radius);
+  box-shadow: none;
+}
+
+.pagination-links a:hover { border-color: var(--sl-color-text-accent); }
+
+/* A home page has a hero and no sidebar. */
+html[data-has-hero]:not([data-has-sidebar]) { --sl-content-width: 72rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-content .caret,
+  .pagination-links a,
+  .expressive-code .copy button { transition: none !important; }
+}
+
+/* Expressive Code keeps its dark colors in print. `--1` holds each token's light color. */
+@media print {
+  .expressive-code { --ec-codeFg: var(--sl-color-white); }
+  .expressive-code .ec-line span { color: var(--1, inherit); }
+}

@@ -1,0 +1,30 @@
+---
+import { SITE } from "../../site.config.ts";
+
+const { title } = Astro.props;
+
+// PP Mondwest is licensed to Dosu, so its file stays out of this public repository. vercel.json
+// serves dosu.dev's copy under the site's own path, because docs.dosu.dev's CSP only allows fonts
+// from itself. `astro dev` has no such path, so it asks dosu.dev.
+const host = import.meta.env.DEV ? "https://dosu.dev" : SITE.base;
+const fontFace = `@font-face {
+  font-family: "PP Mondwest";
+  font-weight: 400;
+  font-display: swap;
+  src: url("${host}/fonts/PPMondwest-Regular.woff2") format("woff2");
+}`;
+---
+
+<style is:inline set:html={fontFace}></style>
+<h1 id="_top" data-page-title>{title}</h1>
+
+<style>
+  h1 {
+    font-family: "PP Mondwest", ui-serif, Georgia, serif;
+    font-size: clamp(2.75rem, 5vw, 4rem);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+</style>

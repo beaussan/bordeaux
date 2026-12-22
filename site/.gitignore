@@ -6,4 +6,5 @@ dist-vercel/
 src/generated/
 src/content/docs/
 public/*.md
+public/llms*.txt
 public/media/

@@ -2,7 +2,7 @@
 
 # agents guide
 
-bordeaux is vercel/board's protocol on Cloudflare: upstream's `board()` runs in a Worker,
+Bordeaux is vercel/board's protocol on Cloudflare: upstream's `board()` runs in a Worker,
 and each board is a Durable Object. One package does the work, `@dosu/bordeaux`
 (`packages/bordeaux`), and `npm create @dosu/bordeaux` (`packages/create-bordeaux`) makes a
 deployment of it. [spec/](./spec) is the design, [PARITY.md](./PARITY.md) says where we match
@@ -48,7 +48,7 @@ same test failing alone is not.
 
 ## upstream
 
-bordeaux cannot contribute to vercel/board, and never edits upstream's files. The pin is
+Bordeaux cannot contribute to vercel/board, and never edits upstream's files. The pin is
 `@vercel/board` 0.87.1 at `30ec6de` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
 [.claude/skills/upstream-upgrade](./.claude/skills/upstream-upgrade/SKILL.md).
 [spec/00](./spec/00-overview.md#working-around-upstream) ranks the ways around it; prefer
@@ -110,8 +110,13 @@ file lists.
   updates its page.
 - **Say what was and wasn't proven.** A live run records its date, its setup, what passed,
   and what was never checked. Don't credit a fix with a result it didn't produce.
-- **Upstream's voice:** present tense, short sentences, no em-dashes, hype, or filler;
-  "board" lowercase. Samples are paste-complete, and every import is shown.
+- **Dosu's voice:** write to a developer who knows their tools but not Bordeaux. Lead with
+  what they can do, name who does what, and say what it costs or needs. Present tense, short
+  sentences, everyday words; no em-dashes, hype, or filler. The product is "Bordeaux" in
+  prose, lowercase only in commands, packages, and URLs; "board" is lowercase. Samples are
+  paste-complete, and every import is shown.
+- **What the site publishes** is `docs/`, `PARITY.md`, and `skills/board/`, built by `site/`
+  ([site/README.md](./site/README.md)). `docs/hosted.md` and `docs/release.md` stay on GitHub.
 
 ## the hosted inspector (`src/worker/inspect.ts`)
 
@@ -133,11 +138,11 @@ the board's API.
 ## cli design (`src/cli/`)
 
 `bdx` embeds upstream's commands through `createApp()`, so it reads like `vb`: plain and
-quiet, for a person at a terminal first, `--json` for programs. What bordeaux adds (`login`,
+quiet, for a person at a terminal first, `--json` for programs. What Bordeaux adds (`login`,
 `token`, `tokens`, `boards`, `export`/`import`) follows the same rules.
 
 - **Say what happened, then stop.** One line per fact, lowercase phrases, no banners or
-  recaps. No emoji, color, or box drawing, but for 🍷, bordeaux's mark, which starts the help
+  recaps. No emoji, color, or box drawing, but for 🍷, Bordeaux's mark, which starts the help
   header, a finished `bdx login`, `bdx doctor`'s all-good line, and `npm create`'s last message.
 - **Columns, not colons**, aligned when rows stack; paths as people write them (`~/…`); fit
   80 columns.
@@ -155,7 +160,7 @@ Worker → upstream `board()` → `durable()` backend → the board's Durable Ob
   one per isolate). Revocation is checked before `board()`, because `board()` caches a
   verified principal.
 - **`board()` is the policy.** It verifies the caller, works out access, runs the middleware,
-  and calls the backend with the caller it verified. bordeaux adds no policy of its own
+  and calls the backend with the caller it verified. Bordeaux adds no policy of its own
   around it.
 - **`durable()`** (`src/worker/backend.ts`) forwards each protocol method to the board's DO
   over RPC: `call(method, wireIdentity, input, boardName)`. The caller crosses as data
