@@ -3,6 +3,8 @@
 // is the audience of the tokens made out to it, so one board's token isn't another's.
 import { board } from '@vercel/board'
 import { oidcTokens } from '@vercel/board/access'
+import type { SyncSecrets } from '../sync/index.ts'
+import { slackApps, slackSigned } from '../sync/slack.ts'
 import { bordeauxTokens, directory, issuerKeys } from './auth.ts'
 import { durable } from './backend.ts'
 import type { BordeauxEnv } from './env.ts'
@@ -115,4 +117,33 @@ export async function exists(env: BordeauxEnv, team: Team, name: string | null):
 export const forget = (team: Team, name: string) => {
   known.delete(`${team.id}/${name.toLowerCase()}`)
   handles.delete(`${team.id}/${name.toLowerCase()}`)
+}
+
+/**
+ * One Slack events URL for the deployment's app (spec 06). Each board's own upstream
+ * webhook checks the signature again. Its channels() filters by channel and linked thread.
+ */
+export async function slackEvents(request: Request, env: BordeauxEnv & SyncSecrets, team: Team) {
+  const { SLACK_SIGNING_SECRET: secret, SLACK_BOT_TOKEN: token } = env
+  const config = configOf(env)
+  if (!secret || !token || !config.namedSync) return new Response('not found', { status: 404 })
+  const body = await request.text()
+  const payload = await slackSigned(secret, request.headers, body)
+  if (!payload) return new Response('invalid signature', { status: 401 })
+  if (payload.type === 'url_verification') return Response.json({ challenge: payload.challenge ?? '' })
+
+  const shared = (provider: SyncProvider | null | undefined) => {
+    const app = provider && slackApps.get(provider)
+    return app?.signingSecret === secret && app.botToken === token
+  }
+  const names: (string | null)[] = shared(config.sync?.slack) ? [null] : []
+  for (const { name } of await directory(env, team).boards()) {
+    if (shared(config.namedSync[name]?.slack)) names.push(name)
+  }
+  const responses = await Promise.all(names.map(async (name) => {
+    const url = `${boardUrl(team, name)}/webhooks/slack`
+    return boardOf(env, team, name).fetch(new Request(url, { method: 'POST', headers: request.headers, body }))
+  }))
+  // Ask Slack to retry if any board failed. The others deduplicate redeliveries.
+  return responses.find((response) => !response.ok) ?? Response.json({ ok: true })
 }

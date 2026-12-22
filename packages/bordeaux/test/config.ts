@@ -54,6 +54,7 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
       })),
       missing: null,
     },
+    help: { slack: slackSync(env, slackChannels({ '#help-desk': 'support' })) },
     alerts: { slack: slackSync({ ...env, SLACK_SIGNING_SECRET: env.SLACK_SYNC_SIGNING_SECRET }, slackChannels({ C2: 'alerts' })) },
   },
   sync: {

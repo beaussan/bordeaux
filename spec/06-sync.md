@@ -91,6 +91,15 @@ directly. A deleted board keeps its queue but starts no new work while absent. W
 in flight can finish. Recreating the board lets the next run pick up pending work.
 See [Sync a named board](../docs/sync.md#sync-a-named-board).
 
+**Δ One Slack app across boards.** With `namedSync`, self-hosted deployments can use
+`POST /__bordeaux/slack/events` for the one events URL Slack gives an app. The Worker
+checks the signature and timestamp before looking up boards and answers URL verification
+itself. It reads the directory once and forwards the signed request in parallel to each
+existing board's `slack` entry built by `slackSync` with the deployment's bot token and
+signing secret. Each upstream webhook checks the signature and applies its own channel
+map and thread links. A failed intake asks Slack to retry. Each board deduplicates
+independently. The per-board URLs and hosted hub keep their existing behavior.
+
 The outbound queue matches `message.posted`, `message.edited`, `message.deleted`,
 `reaction.added`, `reaction.removed`, `labels.changed` and `thread.synced`. Upstream decides
 which targets get each event. For example, a new channel target gets a backfill, and a
