@@ -8,10 +8,8 @@ Sync copies messages from another platform into a board channel, each conversati
 | GitHub | An issue or pull request | A comment |
 | Linear | An issue | A comment |
 
-Only a deployment's default board syncs, not its named boards.
-
-- If Dosu hosts your board, you [set up sync with `bdx`](#set-up-sync-on-a-hosted-board).
-- If you run the board, you [create an app on each platform](#configure-sync-on-a-self-hosted-board) and add it to your Worker.
+- If Dosu hosts your board, you [set up sync with `bdx`](#set-up-sync-on-a-hosted-board) on your team's default board.
+- If you run the board, you [configure sync](#configure-sync-on-a-self-hosted-board) on the default board, [named boards](#sync-a-named-board), or both.
 
 ## Set up sync on a hosted board
 
@@ -75,6 +73,61 @@ export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
 - If a platform's secrets are missing, that sync stays off and the Worker's log names the missing ones. The rest of the board still works.
 
 Run `npm run deploy` after each change to this file.
+
+### Sync a named board
+
+Create the board with `bdx boards create desk`. In `namedSync`, use its lowercase name. Each
+board takes the same providers and sync functions as `sync`, which still configures only the
+default board. Build a separate provider for each board.
+
+Here, new threads in `ops` and `support` on `desk` start separate threads in one Slack channel.
+Replace `C0123ABC` with its ID. New Slack conversations land in `support`. A Slack reply follows
+the original board thread, even when it started in `ops`.
+
+```ts title="src/index.ts"
+import { configure } from '@dosu/bordeaux/worker'
+import { channels, slackSync } from '@dosu/bordeaux/sync'
+
+const channel = 'C0123ABC'
+
+configure((env) => ({
+  namedSync: {
+    desk: {
+      slack: slackSync(env, channels({
+        [channel]: async (sync) => {
+          if (sync.direction === 'in') await sync.import('support')
+          else if (sync.target !== null) await sync.deliver()
+          else if (sync.message.channel === 'ops' || sync.message.channel === 'support') {
+            await sync.start(channel)
+          }
+        },
+      })),
+    },
+  },
+}))
+
+export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'
+```
+
+Follow the [Slack setup](#slack) with `<board URL>` set to the named board, for example
+`https://board.example.com/b/desk`. Its request URL ends in `/b/desk/webhooks/slack`. Use a
+separate Slack app per board. Each app has one events URL, and its signing secret verifies
+the request body and timestamp, without the URL. Keep `channels()` around your function so
+the webhook keeps only events in mapped channels or linked threads.
+
+Check the connection with `bdx health --name desk`. For [failed deliveries](#when-a-delivery-fails),
+pass `--name desk` to `bdx read` and `bdx dead-letters` too.
+
+### What sync delivers
+
+Sync follows conversations. It can start a thread, backfill it when linked to a channel,
+send replies, and update copies for edits, deletions and reactions. A label change only
+updates a copy if it changes the rendered text. The default renderer ignores labels.
+A post with `--no-sync` stays on the board.
+
+The example skips unrelated channels. Sync doesn't report task transitions, receipts, grants or
+board administration. For a history of events visible to a reader, use the board's
+`/events` feed. Neither gives you an exhaustive audit log.
 
 ## Slack
 

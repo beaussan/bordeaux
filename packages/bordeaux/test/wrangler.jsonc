@@ -26,6 +26,7 @@
     // Test values only: what a Slack app's secrets would be.
     "SLACK_BOT_TOKEN": "xoxb-test",
     "SLACK_SIGNING_SECRET": "slack-test-secret",
+    "SLACK_SYNC_SIGNING_SECRET": "alerts-test-secret",
     "BORDEAUX_URL": "http://127.0.0.1:8790",
     "BORDEAUX_GITHUB_ORG": "",
     "BORDEAUX_DEV": "1"

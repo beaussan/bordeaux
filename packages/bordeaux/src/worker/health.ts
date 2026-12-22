@@ -1,14 +1,15 @@
-// Whether the default board's sync can reach each platform (spec 08, "Health"). Readying a
+// Whether a board's sync can reach each platform (spec 08, "Health"). Readying a
 // provider signs in to its platform as upstream does on first use: Slack's `auth.test`, a
 // Linear app's client-credentials token. Linear sends an app's webhooks only after its first
 // token, so this check is also what turns a new deployment's Linear webhooks on. A hosted team's
 // links are checked by each platform's own call instead (spec 09).
 import { retried } from '../engine/reload.ts'
 import { boardKey } from './backend.ts'
-import { configOf, teamSyncOf, type BordeauxConfig } from './config.ts'
+import { syncOf } from './boards.ts'
+import { configOf, teamSyncOf, type SyncProvider } from './config.ts'
 import { directory } from './auth.ts'
 import type { BordeauxEnv } from './env.ts'
-import type { Team } from './team.ts'
+import { envTeam, type Team } from './team.ts'
 
 /** The cron that runs retention on every board, daily (`triggers.crons`); any other checks sync. */
 export const GC_CRON = '0 4 * * *'
@@ -20,11 +21,10 @@ export type SyncHealth = { key: string; platform: string; ok: boolean; error?: s
 
 type Readies = { platform?: string; ready?: () => Promise<unknown> }
 
-/** Readies every sync given (the deployment's, by default), at once, and says how each went. */
-export async function checkSync(env: BordeauxEnv, given: BordeauxConfig['sync'] = configOf(env).sync): Promise<SyncHealth[]> {
-  const sync = Object.entries(given ?? {}).filter((entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== null)
+/** Readies one board's providers at once and says how each went. */
+export async function checkSync(sync: Record<string, SyncProvider>): Promise<SyncHealth[]> {
   return Promise.all(
-    sync.map(async ([key, provider]) => {
+    Object.entries(sync).map(async ([key, provider]) => {
       const { platform = key, ready } = provider as unknown as Readies
       if (!ready) return { key, platform, ok: true }
       return within(key, platform, ready.call(provider))
@@ -68,7 +68,16 @@ async function within(key: string, platform: string, checking: Promise<unknown>)
 
 /** The Worker's cron: checks sync and logs what failed, so a revoked credential shows in the logs. */
 export async function scheduledCheck(env: BordeauxEnv) {
-  for (const found of await checkSync(env)) if (!found.ok) console.error(`[bordeaux] ${found.key} sync can't reach ${found.platform}: ${found.error}`)
+  const team = envTeam(env)
+  const check = async (name: string | null) => {
+    for (const found of await checkSync(syncOf(env, team, name))) {
+      if (!found.ok) console.error(`[bordeaux] ${name ? `${name}/` : ''}${found.key} sync can't reach ${found.platform}: ${found.error}`)
+    }
+  }
+  await check(null)
+  const named = configOf(env).namedSync
+  if (!named) return
+  for (const { name } of await directory(env, team).boards()) if (Object.hasOwn(named, name)) await check(name)
 }
 
 /** The daily cron: retention on every one of the team's boards, logging what went. */

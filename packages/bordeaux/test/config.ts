@@ -6,6 +6,7 @@ import { fakePlatform } from './sync-fixtures.ts'
 
 /** A chat platform the board syncs with: what it was sent, and webhooks the tests send as it. */
 export const platform = fakePlatform('chat')
+export const desk = fakePlatform('chat')
 
 /** The deployment config the tests run with: a watcher that answers anything posted in `ops`, `support` synced with the platform's C1, and Slack from secrets. */
 export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
@@ -36,7 +37,21 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
         if (event.type === 'message.posted' && event.message) await board.reply(event.message.id, { text: `paged on ${event.message.id}` })
       },
     },
-  },  sync: {
+  },
+  namedSync: {
+    desk: {
+      chat: chatSdk({ adapter: desk.adapter, canStartThreads: true, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({
+        C1: async (sync) => {
+          if (sync.direction === 'in') await sync.import('support')
+          else if (sync.target !== null) await sync.deliver()
+          else if (sync.message.channel === 'support' || sync.message.channel === 'ops') await sync.start('C1')
+        },
+      })),
+      missing: null,
+    },
+    alerts: { slack: slackSync({ ...env, SLACK_SIGNING_SECRET: env.SLACK_SYNC_SIGNING_SECRET }, slackChannels({ C2: 'alerts' })) },
+  },
+  sync: {
     // A platform thread's ID ends in its root's message ID, as Slack's do.
     chat: chatSdk({ adapter: platform.adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' })),
     // Slack as a deployment wires it: its app's secrets (test values, test/wrangler.jsonc).

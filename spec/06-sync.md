@@ -20,13 +20,13 @@ These upstream pieces run as-is in the bordeaux Worker:
 - **The seven rules.**
   1. A message is delivered to every synced external thread except the one it came from.
   2. Roots start platform threads only where the platform can start threads.
-  3. Inbound events are kept only for threads that are synced or channels that are routed.
+  3. Routing helpers keep events for linked threads and mapped channels. A custom function at the top level keeps every event the adapter accepts.
   4. A thread starts at most once.
   5. Attaching a channel target backfills it.
   6. The adapter decides how external threads are grouped.
   7. Replies go into the sub-thread they answer.
 
-  Board labels never sync out.
+  A label change edits a copy only when it changes the rendered text. The default renderer ignores labels.
 - **The built-in providers.** Slack (custom author names and avatars, files, link snapshots,
   `readSource` and `joinSource`, typing), GitHub (PR and issue lifecycle as `state`, `review`,
   `head`, `ci.*`, `tag.*`, and `assignee.*` labels), Linear (issue state, priority, project,
@@ -74,6 +74,24 @@ do one of the following:
 
 See [QUESTIONS Q7](../QUESTIONS.md#q7) and
 [Working around upstream](00-overview.md#working-around-upstream).
+
+### Self-hosted boards
+
+`configure({ sync, namedSync })` passes `sync` to the default board and only
+`namedSync[name]` to a named board, by lowercase name. Each entry is an upstream provider
+with its own sync function. A null entry is off. Configuring a name never creates a board.
+Hosted deployments refuse `namedSync` and keep their rows on the default board (spec 09).
+
+The Worker and the board's DO select the same entries when building `board()`, including
+after a restart. Upstream handles `POST /b/<name>/webhooks/<key>` at the board's base path
+and checks the platform signature. The board keeps its own inbox, thread links, receipts
+and retries. Health and redaction with `--everywhere` use the selected board's providers.
+See [Sync a named board](../docs/sync.md#sync-a-named-board).
+
+The outbound queue matches `message.posted`, `message.edited`, `message.deleted`,
+`reaction.added`, `reaction.removed`, `labels.changed` and `thread.synced`. Upstream decides
+which targets get each event. For example, a new channel target gets a backfill, and a
+reaction needs a copy on the platform. Task transitions and receipts never enter this queue.
 
 ### Where the pipelines run
 

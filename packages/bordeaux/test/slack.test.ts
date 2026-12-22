@@ -2,7 +2,7 @@ import { SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { env } from 'cloudflare:test'
 import { channels, SLACK_CLIENT, slackSync } from '../src/sync/index.ts'
-import { BASE } from './helpers.ts'
+import { api, BASE, tokenFor } from './helpers.ts'
 
 /** A request as Slack signs it: v0, HMAC-SHA256 of `v0:<timestamp>:<body>` under the app's signing secret. */
 async function signed(body: string, secret = 'slack-test-secret') {
@@ -39,4 +39,14 @@ describe('Slack sync from secrets', () => {
     const { sync } = (await answer.json()) as { sync: { key: string }[] }
     expect(sync.map((entry) => entry.key)).not.toContain('github')
   })
+})
+
+it("checks a named board's Slack webhook with its own app's secret", async () => {
+  await api(await tokenFor(1, 'owner'), 'POST', '/admin/boards', { name: 'alerts' })
+  const body = JSON.stringify({ type: 'url_verification', challenge: 'c-456' })
+  const url = `${BASE}/b/alerts/webhooks/slack`
+  expect((await SELF.fetch(url, { method: 'POST', headers: await signed(body), body })).status).toBe(401)
+  const headers = await signed(body, 'alerts-test-secret')
+  expect((await SELF.fetch(`${BASE}/webhooks/slack`, { method: 'POST', headers, body })).status).toBe(401)
+  expect(await (await SELF.fetch(url, { method: 'POST', headers, body })).text()).toContain('c-456')
 })

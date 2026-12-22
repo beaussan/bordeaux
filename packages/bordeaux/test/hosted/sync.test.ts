@@ -760,6 +760,11 @@ describe("a hosted team's health and redaction, by its own sync", () => {
     await call(at.url, owner, 'POST', '/admin/sync', { provider: 'github', external: 'health-rows/web', channel: 'hlt' })
     await call(at.url, owner, 'POST', '/admin/sync', { provider: 'slack', external: 'C0HEALTH01', channel: 'hlt' })
     expect((await checked()).map(({ key, ok }) => ({ key, ok }))).toEqual([{ key: 'github', ok: true }, { key: 'linear', ok: true }, { key: 'slack', ok: true }])
+    // A hosted team's named boards never inherit its rows or accept its webhooks.
+    await call(at.url, owner, 'POST', '/admin/boards', { name: 'desk' })
+    expect((await call(at.url, owner, 'GET', '/b/desk/')).body.sync).toEqual([])
+    expect((await call(at.url, owner, 'GET', '/admin/health?board=desk')).body.sync).toEqual([])
+    expect((await slackEvent(slackMessage('TH', 'C0HEALTH01', 'Direct').payload, { url: `${at.url}/b/desk/webhooks/slack` })).status).toBe(404)
     // Linear down, Slack rate-limiting: nothing for an owner to link again.
     for (const token of ['down:lin_orgh_1', 'down:xoxb-TH-1']) await fetch('https://outbound.test/revoke', { method: 'POST', body: token })
     expect((await checked()).filter((one) => !one.ok)).toEqual([

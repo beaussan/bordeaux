@@ -86,6 +86,8 @@ export class SyncLinkRefused extends Error {}
 /** Where a platform's OAuth page sends back an admin who approved an owner's link: the hub's, for every team. */
 export const syncRedirect = (env: BordeauxEnv, provider: string) => new URL(`/sync/${provider}/callback`, env.BORDEAUX_HOSTED_URL).href
 
+type SyncEntries = Record<string, SyncProvider | null>
+
 export type BordeauxConfig = {
   /** Runs on every post and edit on every board, before it lands (upstream `board({ middleware })`). */
   middleware?: BoardOptions['middleware']
@@ -100,11 +102,16 @@ export type BordeauxConfig = {
    * The default board's two-way sync: `{ slack: slackSync(env, channels({ '#ops': 'ops' })) }`.
    * An entry that's null (a sync helper whose secrets aren't set) is left out.
    */
-  sync?: Record<string, SyncProvider | null>
+  sync?: SyncEntries
+  /**
+   * Self-hosted only: sync entries by lowercase board name. A named board never inherits
+   * `sync`. Build a separate provider for each board, even when the keys are the same.
+   */
+  namedSync?: Record<string, SyncEntries>
   /**
    * Hosted only: the built-in providers each team may sync with, by key (`github`), built from
    * the team's own rows (`bdx sync add`). An entry that's null (its secrets aren't set) is left
-   * out. A self-hosted deployment ignores it: its sync is `sync`.
+   * out. A self-hosted deployment ignores it: it uses `sync` and `namedSync`.
    */
   teamSync?: Record<string, TeamSync | null>
 }

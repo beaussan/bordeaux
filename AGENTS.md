@@ -174,7 +174,7 @@ Worker → upstream `board()` → `durable()` backend → the board's Durable Ob
   `/events?wait=`. It follows the board's log once and runs upstream's feed per reader, so a
   post costs the board one follow, not a feed per tail (spec 08).
 - **A deployment's own code** is `configure()` (`src/worker/config.ts`): middleware for every
-  board; watchers and sync for the default board. `configure((env) => …)` for anything built
+  board, watchers for the default board, and sync per board. `configure((env) => …)` for anything built
   from secrets (`@dosu/bordeaux/sync`).
 
 ## invariants

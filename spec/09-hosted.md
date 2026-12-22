@@ -256,7 +256,7 @@ The flows are spec 03's. What changes is which account and App they check.
 | GitHub Actions OIDC | yes | |
 | Registered watchers, woken by URL | yes | The team's app runs anywhere and pulls its matches ([04](04-watchers.md)). |
 | Wake by service binding | no | Only a caller verified through a service binding may register one ([04](04-watchers.md#wake-ups-without-vercel-δ)), and a binding names one of Dosu's own Workers. |
-| Config watchers, middleware | no | A deployment's code in `configure()`. The hosted Worker's `configure()` is Dosu's: its middleware runs on every team's boards, and it sets no `watch` or `sync`. |
+| Config watchers, middleware | no | A deployment's code in `configure()`. The hosted Worker's `configure()` is Dosu's: its middleware runs on every team's boards, and it sets no `watch`, `sync` or `namedSync`. |
 | Sync | GitHub, Linear, and Slack, as rows (`bdx sync add`) | [Sync, later](#sync-later) |
 
 ## Limits
@@ -311,7 +311,7 @@ one wake covers every match until it goes.
 A deployment is hosted when `BORDEAUX_HOSTED_URL` is set (`https://board.dosu.ai`), with the
 `REGISTRY` binding. Then `BORDEAUX_URL`, `BORDEAUX_GITHUB_ORG`, `GITHUB_INSTALLATION_ID`, and
 `BORDEAUX_OWNERS` must be unset: the Worker refuses to start with them, so a team never falls
-back to the operator's org. A `configure()` that sets `watch` or `sync` is refused the same
+back to the operator's org. A `configure()` that sets `watch`, `sync` or `namedSync` is refused the same
 way. (`teamSync`, which builds each team's sync from its rows, is allowed: see
 [Sync, later](#sync-later).)
 
@@ -431,7 +431,7 @@ team, and the hub's webhook route is namespaced by platform.
   fail.
 - **Which providers a team may use is the hosted Worker's `configure()`**:
   `configure((env) => ({ teamSync: { github: githubTeamSync(env) } }))`. Hosted mode still
-  refuses `watch` and `sync`, which would run Dosu's code on every team's board; `teamSync`
+  refuses `watch`, `sync` and `namedSync`, which would run Dosu's code on every team's board; `teamSync`
   only builds the built-in providers from each team's rows. A provider whose secrets aren't set
   is null, and `/admin/sync` refuses rows for it. With none of its settings set it's off
   quietly, since every isolate would log it; with some set and not others, it logs which are

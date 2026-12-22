@@ -52,15 +52,12 @@ function teamProviders(env: BordeauxEnv, team: Team): Record<string, SyncProvide
   return built
 }
 
-/**
- * The default board's sync: a deployment's own (`configure({ sync })`), or a hosted team's,
- * built from its rows, never both (hosted refuses `sync`). A team's is built again on each call,
- * so a provider readied here signs in to its platform afresh.
- */
-export function syncOf(env: BordeauxEnv, team: Team): Record<string, SyncProvider> {
-  if (team.sync) return teamProviders(env, team)
-  const own = configOf(env).sync ?? {}
-  return Object.fromEntries(Object.entries(own).filter((entry): entry is [string, SyncProvider] => entry[1] !== null))
+/** One board's providers, shared by its requests, alarm and admin routes. Hosted rows are default-only. */
+export function syncOf(env: BordeauxEnv, team: Team, name: string | null): Record<string, SyncProvider> {
+  if (env.BORDEAUX_HOSTED_URL) return name === null ? teamProviders(env, team) : {}
+  const config = configOf(env)
+  const own = name === null ? config.sync : config.namedSync?.[name.toLowerCase()]
+  return Object.fromEntries(Object.entries(own ?? {}).filter((entry): entry is [string, SyncProvider] => entry[1] !== null))
 }
 
 /**
@@ -79,14 +76,13 @@ export function boardOf(env: BordeauxEnv, team: Team, name: string | null) {
   // Upstream's verifier: GitHub Actions, any issuer a grant names, and the board's own service tokens.
   const tokens = oidcTokens({ oidc: { [team.url]: issuerKeys(env, team) } })
   const config = configOf(env)
-  const sync = name === null ? syncOf(env, team) : null
+  const sync = syncOf(env, team, name)
   const entry = { team, synced } as { board: ReturnType<typeof board>; team: Team; synced: string }
   entry.board = board({
     backend: durable(env, () => entry.team, name),
     ...(config.middleware ? { middleware: config.middleware } : {}),
-    // A deployment's own watchers and sync are its default board's.
     ...(name === null && config.watch ? { watch: config.watch } : {}),
-    ...(sync && Object.keys(sync).length > 0 ? { sync } : {}),
+    ...(Object.keys(sync).length > 0 ? { sync } : {}),
     url: boardUrl(team, name),
     ...(name !== null ? { basePath: `/b/${key}` } : {}),
     // The verifier chain (spec 03): the board's own tokens, then upstream's.

@@ -87,7 +87,7 @@ export function hubOf(env: BordeauxEnv): URL | null {
   const set = (['BORDEAUX_URL', 'BORDEAUX_GITHUB_ORG', 'GITHUB_INSTALLATION_ID', 'BORDEAUX_OWNERS'] as const).filter((name) => env[name])
   if (set.length > 0) throw new Error(`a hosted deployment can't set ${set.join(', ')}: each team's come from the registry`)
   const config = configOf(env)
-  if (config.watch || config.sync) throw new Error("a hosted deployment's configure() can't set watch or sync: they're a self-hosted deployment's own code")
+  if (config.watch || config.sync || config.namedSync) throw new Error("a hosted deployment's configure() can't set watch, sync or namedSync: they're a self-hosted deployment's own code")
   return hub
 }
 

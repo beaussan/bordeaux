@@ -98,15 +98,14 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
   }
 
   // How a board stands (spec 08, "Health"): its queues, dead letters, failures, and timers, and
-  // for the default board whether its sync reaches each platform: a deployment's own, signed in,
-  // or a hosted team's, each link asked of its platform.
+  // whether its sync reaches each platform.
   if (pathname === '/admin/health' && request.method === 'GET') {
     const stub = await named()
     if (stub instanceof Response) return stub
-    // The default board's sync is checked by the team's links as they are now, not as this isolate kept them.
+    // Check a hosted team's links as they are now, not as this isolate kept them.
     const now = name === null ? await teamAgain(env, team) : team
     if (now instanceof Response) return now
-    const [health, sync] = await Promise.all([stub.health(), name !== null ? Promise.resolve([]) : now.sync ? checkTeamSync(env, now) : checkSync(env)])
+    const [health, sync] = await Promise.all([stub.health(), name === null && now.sync ? checkTeamSync(env, now) : checkSync(syncOf(env, now, name))])
     return Response.json({ board: name?.toLowerCase() ?? null, ...health, worker: env.CF_VERSION_METADATA?.id ?? null, sync })
   }
 
@@ -322,8 +321,7 @@ async function deleteOrigin(env: BordeauxEnv, team: Team, name: string | null, r
   const thread = origin.subthread ?? origin.thread
   if (importedBy) return { deleted: false, target: thread, error: `a sync elsewhere (${importedBy}) brought it here: delete it there` }
   const key = thread.slice(0, thread.indexOf(':'))
-  // The default board's sync: a hosted team's is built from its rows, as its board() is.
-  const provider = name === null ? (syncOf(env, team)[key] as { delete?: (thread: string, message: string) => Promise<void> } | undefined) : undefined
+  const provider = syncOf(env, team, name)[key] as { delete?: (thread: string, message: string) => Promise<void> } | undefined
   if (!provider?.delete) return { deleted: false, target: thread, error: `this board has no ${key} sync that deletes` }
   try {
     await provider.delete(thread.slice(key.length + 1), origin.message)
