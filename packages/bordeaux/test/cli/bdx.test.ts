@@ -241,3 +241,43 @@ describe('bdx whoami', () => {
     }
   })
 })
+
+describe('bdx grants create --service', () => {
+  it('names the deployment as the issuer, on a named board too', async () => {
+    const sent: { method: string; path: string; body: unknown }[] = []
+    const board = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => (body += chunk))
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        const named = request.url!.startsWith('/b/design') ? '/b/design' : ''
+        const url = `http://${request.headers.host}${named}`
+        if (request.method !== 'POST') return void response.end(JSON.stringify({ url, audience: url, project_id: null }))
+        const asked = JSON.parse(body) as { principals: unknown; can: unknown }
+        sent.push({ method: request.method, path: request.url!, body: asked })
+        response.end(JSON.stringify({ grant: { id: 'g5', ...asked, by: null, at: null } }))
+      })
+    })
+    await new Promise<void>((resolve) => board.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(board.address() as AddressInfo).port}`
+    const config = mkdtempSync(join(tmpdir(), 'bdx-grants-'))
+    mkdirSync(join(config, 'bordeaux'))
+    const token = { access_token: 'test-access', expires_at: new Date(Date.now() + 3_600_000).toISOString() }
+    writeFileSync(join(config, 'bordeaux', 'credentials.json'), JSON.stringify({ current: url, boards: { [url]: { refresh_token: 'test-refresh', tokens: { [url]: token, [`${url}/b/design`]: token } } } }))
+    const create = ['grants', 'create', '--service', 'ci', '--env', 'production', '--can', 'ci/=read,post']
+    try {
+      for (const run of [await bdxIn(config, ...create), await bdxIn(config, ...create, '--name', 'design'), await bdxWith({ BOARD_URL: `${url}/b/design` }, config, ...create)]) {
+        expect(run).toMatchObject({ code: 0, stderr: '' })
+      }
+      const grant = { principals: [{ kind: 'oidc', issuer: url, claims: { sub: 'service:ci:production' } }], can: { 'ci/': ['read', 'post'] } }
+      expect(sent).toEqual([
+        { method: 'POST', path: '/grants', body: grant },
+        { method: 'POST', path: '/b/design/grants', body: grant },
+        { method: 'POST', path: '/b/design/grants', body: grant },
+      ])
+    } finally {
+      board.close()
+      rmSync(config, { recursive: true, force: true })
+    }
+  })
+})

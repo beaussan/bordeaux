@@ -156,7 +156,8 @@ bdx grants create --service www --env production --can 'deploys=post'
 
 This expands to the `oidc` grant above, with
 `sub = service:www:production` (or `service:www:*` when `--env` is left out). `bdx grants`
-shows such grants back as `service www (production)`.
+shows such grants back as `service www (production)`. The issuer is always the deployment's
+URL, on a named board too: one issuer signs the tokens for all of a team's boards.
 
 **Starting grants.** These come from upstream's trust fold and need no write:
 

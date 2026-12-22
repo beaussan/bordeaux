@@ -606,10 +606,10 @@ async function githubUser(login: string): Promise<{ id: number; login: string }>
 
 /**
  * `bdx grants create` with bordeaux's own principals, as upstream's flags: `--service www [--env
- * production]` is an oidc grant on the board's own issuer, and `--github-user ada` is ada's GitHub
- * user ID, which a bordeaux person's ID is (spec 03).
+ * production]` is an oidc grant on the deployment, which issues every board's service tokens, and
+ * `--github-user ada` is ada's GitHub user ID, which a bordeaux person's ID is (spec 03).
  */
-async function grantArgs(url: string, argv: string[]): Promise<string[]> {
+async function grantArgs(deployment: string, argv: string[]): Promise<string[]> {
   const args = [...argv]
   for (let at = args.indexOf('--github-user'); at !== -1; at = args.indexOf('--github-user')) {
     const login = args[at + 1] ?? fail('--github-user: a GitHub login')
@@ -619,7 +619,7 @@ async function grantArgs(url: string, argv: string[]): Promise<string[]> {
   if (service !== undefined) {
     const environment = flag(args, '--env')
     for (const name of ['--service', '--env']) if (args.includes(name)) args.splice(args.indexOf(name), 2)
-    args.push('--oidc', url, '--claim', `sub=service:${service}:${environment ?? '*'}`)
+    args.push('--oidc', deployment, '--claim', `sub=service:${service}:${environment ?? '*'}`)
   }
   return args
 }
@@ -770,7 +770,7 @@ async function main(argv: string[]) {
     }, 60_000)
     timer.unref()
   }
-  const args = word === 'grants' && (argv.includes('--service') || argv.includes('--github-user')) ? await grantArgs(url, argv) : argv
+  const args = word === 'grants' && (argv.includes('--service') || argv.includes('--github-user')) ? await grantArgs(deploymentOf(url), argv) : argv
   process.exitCode = await app.run(args)
 }
 

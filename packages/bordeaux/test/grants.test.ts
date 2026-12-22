@@ -26,6 +26,23 @@ describe('service tokens', () => {
     expect(after.body.error.code).toBe('token_revoked')
   })
 
+  it("are let in to a named board by a grant on the deployment's URL, not the board's own", async () => {
+    const ops = `${BASE}/b/services`
+    const person = await tokenFor(12, 'ops')
+    expect((await api(person, 'POST', '/admin/boards', { name: 'services' })).status).toBe(201)
+    await directory(env, envTeam(env)).setOwner(personId(12), true, Date.now() + 3_600_000)
+    const owner = await tokenFor(12, 'ops', ops)
+    const minted = await api(person, 'POST', '/admin/tokens', { service: 'ci', board: 'services' })
+    const post = async () => (await api(minted.body.token, 'POST', '/b/services/messages', { channel: 'ci/web', text: 'green' })).status
+    const grant = (issuer: string) => api(owner, 'POST', '/b/services/grants', { principals: [{ kind: 'oidc', issuer, claims: { sub: 'service:ci:production' } }], can: { 'ci/': ['read', 'post'] } })
+
+    expect((await api(owner, 'POST', '/b/services/grants/g4/revoke', {})).status).toBe(200)
+    expect((await grant(ops)).status).toBe(200)
+    expect(await post()).toBe(401)
+    expect((await grant(BASE)).status).toBe(200)
+    expect(await post()).toBe(201)
+  })
+
   it("are only made by someone who manages every channel", async () => {
     const person = await tokenFor(11, 'dev')
     const response = await SELF.fetch(`${BASE}/admin/tokens`, { method: 'POST', headers: { authorization: `Bearer ${person}`, 'x-board-can': 'ops=read,post' }, body: JSON.stringify({ service: 'www' }) })
